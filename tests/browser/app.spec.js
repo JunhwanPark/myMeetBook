@@ -4,7 +4,7 @@ import fs from 'node:fs';
 const sample = path.resolve('examples/legacy-meeting.html');
 const structured = path.resolve('examples/sample-meeting.html');
 async function ready(page) {
-  await page.goto('./');
+  await page.goto('./?demo=1');
   await expect(page.locator('.sync-line')).toContainText('이 브라우저에 저장됨');
 }
 async function importLegacy(page) {
@@ -66,7 +66,7 @@ test('malicious HTML cannot execute scripts, submit, navigate or load remote res
   await expect(page.locator('.preview-dialog')).toBeVisible();
   const frame = page.frameLocator('.preview-dialog iframe');
   await expect(frame.locator('h1')).toHaveText('가상 안전성 테스트');
-  await expect(frame.locator('script,img,iframe,svg,form,style,link,base')).toHaveCount(0);
+  await expect(frame.locator('script,img,iframe,svg,form,link,base')).toHaveCount(0);
   await expect(frame.locator('a')).not.toHaveAttribute('href');
   await expect(frame.locator('h1')).not.toHaveAttribute('onclick');
   expect(await page.evaluate(() => window.pwned)).toBeUndefined();

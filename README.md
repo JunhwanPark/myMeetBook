@@ -12,7 +12,7 @@ npm start
 
 <http://localhost:5173/myMeetBook/>를 엽니다. 런타임 패키지는 없으며 로컬 서버도 Node 표준 라이브러리만 사용합니다. `file://`에서 직접 열면 ES 모듈·OAuth·파일 API가 정상 동작하지 않으므로 HTTP로 실행하세요.
 
-OAuth 설정 없이 가상 고객 A의 예시가 표시됩니다. `examples/legacy-meeting.html`을 가져오면 불규칙 HTML의 확인·수정·등록 흐름도 시험할 수 있습니다. 가상 모드 데이터는 현재 브라우저 localStorage에만 저장됩니다. **Google 연결 시 가상 데이터는 업로드되지 않습니다.** 실제 자료는 연결 후 다시 가져오세요. 로컬 가상 모드도 가져온 자료를 브라우저에 저장하므로 공용 PC에서는 실제 자료를 사용하지 마세요.
+기본 화면은 VS Code 계열의 다크 테마이며 앱을 열면 Google Drive 연결을 자동 복원합니다. 로그인 전에는 회의 목록·검색·가져오기를 사용할 수 없습니다. OAuth 설정 없이 검증할 때만 <http://localhost:5173/myMeetBook/?demo=1>을 열면 가상 고객 A의 예시가 표시됩니다. `examples/legacy-meeting.html`을 가져오면 불규칙 HTML의 확인·수정·등록 흐름도 시험할 수 있습니다. 가상 모드 데이터는 현재 브라우저 localStorage에만 저장됩니다. **Google 연결 시 가상 데이터는 업로드되지 않습니다.** 실제 자료는 연결 후 다시 가져오세요. 로컬 가상 모드도 가져온 자료를 브라우저에 저장하므로 공용 PC에서는 실제 자료를 사용하지 마세요.
 
 ## Google Drive API / OAuth
 
@@ -21,11 +21,13 @@ OAuth 설정 없이 가상 고객 A의 예시가 표시됩니다. `examples/lega
 3. Google Auth Platform에서 앱 이름·지원 이메일·대상 사용자를 설정합니다. 개인 테스트는 External / Testing으로 두고 사용할 Google 계정을 **테스트 사용자**에 추가합니다. 조직 계정은 조직 정책에 따라 Internal을 사용할 수 있습니다.
 4. 데이터 액세스 범위는 `https://www.googleapis.com/auth/drive.file` 하나를 추가합니다. 전체 Drive 권한이나 `drive.appdata` 권한은 사용하지 않습니다.
 5. OAuth 클라이언트를 **웹 애플리케이션** 유형으로 만듭니다. 승인된 JavaScript 원본에 `http://localhost:5173`, `http://127.0.0.1:5173`, 배포 주소 `https://<사용자>.github.io`를 추가합니다. 원본에는 `/myMeetBook/` 경로와 마지막 슬래시를 넣지 않습니다. 이 앱은 GIS token popup을 사용하므로 앱의 redirect URI는 필요하지 않습니다.
-6. 웹 클라이언트 ID `…apps.googleusercontent.com`를 앱의 **Google 연결** 화면에 입력하거나 `config.js`의 `GOOGLE_CLIENT_ID`에 설정합니다. 클라이언트 ID는 공개 설정이며 secret은 필요하지 않습니다. 실제 토큰·client secret은 코드·레포·환경 파일에 넣지 않습니다.
-7. 연결 버튼으로 계정을 선택하고 Drive 파일 권한을 승인합니다. 앱이 계정의 My Drive에 만든 **myMeetBook** 폴더를 사용합니다. 앱은 공유 권한을 생성하지 않습니다. 기존 고객 자료나 다른 Drive 파일을 검색하지 않습니다.
+6. 웹 클라이언트 ID `…apps.googleusercontent.com`는 `config.js`의 `GOOGLE_CLIENT_ID`에 설정합니다. 현재는 제공받은 공개 ID가 포함되어 있어 기기마다 입력하지 않습니다. 미설정 환경에서는 로그인 화면의 ID 입력란을 사용할 수 있습니다. 클라이언트 ID는 공개 설정이며 secret은 필요하지 않습니다. 실제 토큰·client secret은 코드·레포·환경 파일에 넣지 않습니다.
+7. 앱을 열면 자동 연결을 시도합니다. 처음 사용하거나 자동 팝업이 차단되면 **Google로 로그인**으로 계정을 선택하고 Drive 파일 권한을 승인합니다. 앱이 계정의 My Drive에 만든 **myMeetBook** 폴더를 사용합니다. 앱은 공유 권한을 생성하지 않습니다. 기존 고객 자료나 다른 Drive 파일을 검색하지 않습니다.
 8. 갤럭시와 PC에서 **같은 사이트와 같은 OAuth 클라이언트 ID**, 같은 계정을 사용합니다. `drive.file`은 앱별 권한이므로 다른 Google Cloud 프로젝트의 ID를 쓰면 같은 파일을 볼 수 없습니다.
 
-토큰은 메모리에만 보관합니다. 페이지 새로고침·연결 만료 시 다시 연결해야 합니다. 서버·refresh token·자동 토큰 갱신은 없습니다. 연결 해제는 메모리의 연결을 버리고 가상 모드로 돌아갑니다. Google 계정의 앱 권한 철회나 Drive 파일 삭제는 수행하지 않습니다. Google 로그인 도메인은 사용자가 직접 확인할 수 있습니다.
+로그인한 탭에서는 만료 시각과 OAuth 클라이언트 ID를 포함한 단기 access token을 **sessionStorage**에 보관해 새로고침 후 팝업 없이 복원합니다. access token이나 refresh token을 localStorage에 영구 보관하지 않습니다. localStorage에는 다음 연결 시 계정 선택을 줄이기 위한 이메일 힌트만 저장합니다. 세션이 만료되면 화면 복귀 시 기존 계정 힌트로 다시 연결하고, 강제 계정 선택은 하지 않습니다. 주기적인 갱신 요청은 없으며, 브라우저가 탭 세션을 종료하면 이 토큰도 사라집니다.
+
+Google Drive 토큰은 가계부 앱의 Google 로그인용 ID token과 다르므로, 정적 앱에서 영구 무인 로그인을 보장할 수는 없습니다. 브라우저가 자동 로그인 팝업을 차단하거나 Google이 재승인을 요구하면 로그인 버튼을 한 번 눌러야 합니다. 사이트의 팝업을 허용하고 기존 Google 세션·권한 동의가 있으면 자동 연결을 사용할 수 있습니다. 계정 메뉴에서 다른 계정을 선택하거나 로그아웃할 수 있습니다. 로그아웃하면 저장 토큰과 이메일 힌트를 지우고 현재 탭에서의 자동 재로그인을 멈추며, 가상 모드로 전환하지 않습니다. Google 계정 자체 로그아웃·앱 권한 철회·Drive 파일 삭제는 수행하지 않습니다.
 
 Google Console 화면과 조직 정책은 달라질 수 있습니다. 실제 계정에서 동의 화면·팝업 허용·테스트 사용자 등록을 확인하세요. 토큰 모델 참고: [Google Identity Services](https://developers.google.com/identity/oauth2/web/guides/use-token-model), [Drive 파일 범위](https://developers.google.com/workspace/drive/api/guides/api-specific-auth).
 
@@ -56,7 +58,9 @@ Google Console 화면과 조직 정책은 달라질 수 있습니다. 실제 계
 
 [지원 형식](docs/format.md), [ChatGPT 생성 프롬프트](docs/chatgpt-prompt.md), [가상 예시](examples/sample-meeting.html).
 
-일반 HTML은 inert template에서 파싱합니다. 원문 보기에는 허용된 정적 HTML 요소와 제한된 표 속성만 남기고 실행 코드·이벤트 속성·CSS·외부 자산·링크 목적지를 제거합니다. CSP와 권한 없는 sandbox iframe을 추가합니다. 따라서 원본의 디자인은 다를 수 있지만 본문·목록·표를 읽을 수 있습니다. 다운로드 파일은 바이트 그대로이므로 신뢰하지 않는 HTML을 브라우저에서 직접 실행하지 마세요.
+일반 HTML은 inert template에서 파싱합니다. 원문 보기는 내장 `<style>`, 요소의 인라인 스타일, `class`·`id`, 표 레이아웃 속성을 유지하므로 색상·여백·표·반응형 디자인을 대부분 살립니다. 가상 디자인 예시는 `examples/styled-meeting.html`입니다. 실행 코드·이벤트 속성·외부 자산 요소·링크 목적지는 제거합니다.
+
+원문은 스크립트·동일 출처 권한이 없는 sandbox iframe에서 표시합니다. iframe 전용 CSP는 내장 CSS만 허용하며 외부 CSS의 `@import`, 웹 폰트, 이미지, CSS URL을 포함한 외부 및 같은 사이트의 리소스 요청을 모두 차단합니다. 외부 스타일시트·이미지·웹 폰트·SVG에 의존하는 디자인은 일부 달라질 수 있습니다. 앱 CSP에서도 인라인 CSS를 허용하는 이유는 `srcdoc`가 부모 CSP를 상속하기 때문입니다. 인라인 JavaScript는 계속 금지하며, 가져온 스타일은 iframe 안에서만 적용됩니다. 다운로드 파일과 Drive의 HTML은 수정하지 않습니다. 신뢰하지 않는 HTML을 브라우저에서 직접 실행하지 마세요.
 
 ## 검증
 

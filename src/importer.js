@@ -56,23 +56,29 @@ export function parseHTML(source, filename = '') {
 
 export function safeOriginalDocument(source) {
   const fragment = inertFragment(source);
-  // Only allow passive HTML formatting. Deny unknown elements and ALL attributes
-  // except a few literal table/accessibility attributes. CSS is deliberately removed.
-  const allowed = new Set('html head body title article section main header footer aside nav div span p h1 h2 h3 h4 h5 h6 ul ol li dl dt dd table caption thead tbody tfoot tr th td blockquote pre code strong em b i u s small sub sup br hr details summary mark time a'.split(' '));
-  const forbidden = 'script,style,link,meta,base,iframe,frame,frameset,object,embed,applet,img,picture,source,video,audio,track,svg,math,form,input,button,textarea,select,template,noscript';
+  // Preserve document-local presentation inside a sandbox with an opaque origin.
+  // CSP permits only inline CSS: imports, fonts, images and every network request
+  // remain blocked, including URLs hidden in CSS variables or escaped identifiers.
+  const allowed = new Set('html head body title style article section main header footer aside nav div span p h1 h2 h3 h4 h5 h6 ul ol li dl dt dd table caption colgroup col thead tbody tfoot tr th td blockquote pre code strong em b i u s small sub sup br hr details summary mark time a figure figcaption address abbr cite q kbd samp var del ins'.split(' '));
+  const attributes = new Set('id class style title colspan rowspan scope headers lang dir width height align valign border cellpadding cellspacing bgcolor open start reversed'.split(' '));
+  const forbidden = 'script,link,meta,base,iframe,frame,frameset,object,embed,applet,img,picture,source,video,audio,track,svg,math,form,input,button,textarea,select,template,noscript';
   fragment.querySelectorAll(forbidden).forEach(n => n.remove());
   for (const element of [...fragment.querySelectorAll('*')].reverse()) {
     if (!allowed.has(element.localName)) { element.replaceWith(...element.childNodes); continue; }
     for (const attr of [...element.attributes]) {
-      if (!['colspan', 'rowspan', 'lang', 'dir'].includes(attr.name)) element.removeAttribute(attr.name);
+      if (!attributes.has(attr.name)) element.removeAttribute(attr.name);
       else if (['colspan', 'rowspan'].includes(attr.name) && !/^\d{1,3}$/.test(attr.value)) element.removeAttribute(attr.name);
     }
   }
   const doc = document.implementation.createHTMLDocument('회의록 안전 보기');
-  doc.body.append(fragment);
   const csp = doc.createElement('meta');
   csp.httpEquiv = 'Content-Security-Policy';
-  csp.content = "default-src 'none'; script-src 'none'; style-src 'none'; img-src 'none'; connect-src 'none'; frame-src 'none'; font-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+  csp.content = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'none'; connect-src 'none'; frame-src 'none'; font-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
   doc.head.prepend(csp);
+  const viewport = doc.createElement('meta');
+  viewport.name = 'viewport'; viewport.content = 'width=device-width, initial-scale=1';
+  doc.head.append(viewport);
+  for (const style of fragment.querySelectorAll('style')) doc.head.append(style);
+  doc.body.append(fragment);
   return '<!doctype html>' + doc.documentElement.outerHTML;
 }

@@ -7,31 +7,39 @@ export function loadGoogleIdentity() {
   if (window.google?.accounts?.oauth2) return Promise.resolve();
   if (!gisPromise) gisPromise = new Promise((resolve, reject) => {
     const script = document.createElement('script');
+    const timer = setTimeout(() => { gisPromise = null; script.remove(); reject(new Error('Google 연결 도구 응답이 없습니다. 네트워크를 확인하고 다시 로그인해 주세요.')); }, 12000);
     script.src = 'https://accounts.google.com/gsi/client'; script.async = true;
-    script.onload = resolve;
-    script.onerror = () => { gisPromise = null; script.remove(); reject(new Error('Google 로그인 도구를 불러오지 못했습니다. 네트워크를 확인해 주세요.')); };
+    script.onload = () => { clearTimeout(timer); resolve(); };
+    script.onerror = () => { clearTimeout(timer); gisPromise = null; script.remove(); reject(new Error('Google 로그인 도구를 불러오지 못했습니다. 네트워크를 확인해 주세요.')); };
     document.head.append(script);
   });
   return gisPromise;
 }
-export async function authorize(clientId) {
+export async function authorize(clientId, { automatic = false, hint = '', selectAccount = false } = {}) {
   await loadGoogleIdentity();
   return new Promise((resolve, reject) => {
+    const timer = automatic ? setTimeout(() => reject(new Error('자동 연결을 완료하지 못했습니다. Google로 로그인을 눌러 계속해 주세요.')), 15000) : null;
+    const fail = message => { clearTimeout(timer); reject(new Error(message)); };
     const client = google.accounts.oauth2.initTokenClient({
-      client_id: clientId, scope: SCOPE,
+      client_id: clientId, scope: SCOPE, ...(hint ? { login_hint: hint } : {}),
       callback: response => {
-        if (response.error || !response.access_token) reject(new Error('Google 연결이 취소되었거나 실패했습니다.'));
+        clearTimeout(timer);
+        if (response.error || !response.access_token) fail('Google 연결이 취소되었거나 권한 승인이 필요합니다. Google로 로그인을 눌러 주세요.');
         else resolve({ token: response.access_token, expiresAt: Date.now() + Number(response.expires_in || 3600) * 1000 });
       },
-      error_callback: () => reject(new Error('로그인 창을 열지 못했거나 닫았습니다. 다시 연결해 주세요.'))
+      error_callback: event => fail(event.type === 'popup_failed_to_open' ? '브라우저가 자동 로그인 창을 차단했습니다. Google로 로그인을 누르면 계속할 수 있습니다.' : '로그인 창이 닫혔습니다. Google로 로그인을 눌러 다시 연결해 주세요.')
     });
-    client.requestAccessToken({ prompt: 'select_account' });
+    try { client.requestAccessToken({ prompt: selectAccount ? 'select_account' : '' }); }
+    catch { fail('로그인을 시작하지 못했습니다. Google로 로그인을 눌러 주세요.'); }
   });
 }
 export class DriveStore {
   constructor(auth) { this.mode = 'drive'; this.auth = auth; this.folderId = null; this.cache = new Map(); }
   async request(url, init = {}) {
-    if (Date.now() >= this.auth.expiresAt - 30000) throw new Error('Google 연결이 만료되었습니다. 다시 연결 후 재시도해 주세요.');
+    if (Date.now() >= this.auth.expiresAt - 30000) {
+      const error = new Error('Google 연결이 만료되었습니다. 다시 로그인하면 보류된 저장을 재시도할 수 있습니다.');
+      error.code = 'AUTH_REQUIRED'; throw error;
+    }
     const headers = new Headers(init.headers);
     headers.set('Authorization', `Bearer ${this.auth.token}`);
     let response;
@@ -41,7 +49,9 @@ export class DriveStore {
       let detail = '';
       try { detail = (await response.json()).error?.message || ''; } catch {}
       const error = new Error(response.status === 401 ? 'Google 연결이 만료되었습니다. 다시 연결해 주세요.' : `Drive 요청 실패 (${response.status}). ${detail}`);
-      error.status = response.status; throw error;
+      error.status = response.status;
+      if (response.status === 401) error.code = 'AUTH_REQUIRED';
+      throw error;
     }
     return response;
   }

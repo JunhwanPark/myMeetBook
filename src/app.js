@@ -1,14 +1,17 @@
 import { STATUSES, escapeHTML as h, hashBytes, normalizeMeeting, searchMeetings, isOverdue } from './core.js';
 import { parseHTML, safeOriginalDocument } from './importer.js';
 import { DemoStore } from './storage.js';
-import { DriveStore, authorize, loadGoogleIdentity, decodeHTML } from './drive.js';
+import { DriveStore, authorize, decodeHTML } from './drive.js';
 import { GOOGLE_CLIENT_ID } from '../config.js';
+import { readSession, rememberSession, clearSession, accountHint, explicitlySignedOut, signOut, validSession } from './auth.js';
 
 const $ = s => document.querySelector(s);
 const app = $('#app'), modal = $('#modal-root');
 const PENDING = 'mymeetbook.pending.v1';
-let store = new DemoStore(), meetings = [], route = 'home', customer = '', query = '', selected = '', evidence = '';
+const demoMode = new URLSearchParams(location.search).get('demo') === '1';
+let store = demoMode ? new DemoStore() : null, meetings = [], route = 'home', customer = '', query = '', selected = '', evidence = '';
 let busy = false, loading = false, pending = null, message = '', error = '', lastSync = '', duplicates = 0, draft = null;
+let authState = demoMode ? 'demo' : 'restoring', connecting = null;
 const positions = new Map();
 try { pending = JSON.parse(localStorage.getItem(PENDING) || 'null'); } catch { error = '보류 중인 저장 기록을 읽지 못했습니다. 브라우저 저장소를 확인해 주세요.'; }
 const icon = (name) => ({ home: '⌂', customers: '▤', search: '⌕', book: '▥' }[name] || '•');
@@ -56,13 +59,49 @@ function detail() {
   const section = (key, title) => `<section class="detail-section"><h3>${title} <span class="count">${m[key].length}</span></h3>${m[key].map(item => `<article id="detail-${item.id}" class="detail-item ${evidence === item.id ? 'highlighted' : ''}"><p class="item-title">${h(item.text)}</p>${key === 'actions' ? `<div class="action-meta"><span class="${isOverdue(item) ? 'overdue' : ''}">${h(item.owner || '담당자 미지정')} · ${h(item.due || '기한 미지정')}</span><select data-status="${item.id}" data-mid="${m.id}" aria-label="${h(item.text)} 상태" ${busy || pending ? 'disabled' : ''}>${statusOptions(item.status)}</select></div>` : ''}${item.evidence ? `<blockquote><span class="proof-label">근거</span>${h(item.evidence)}</blockquote>` : '<p class="small muted">근거 문장 미등록 · 원본에서 확인해 주세요.</p>'}${item.chinese ? `<p lang="zh" class="chinese">${h(item.chinese)}</p>` : ''}${item.timestamp ? `<p class="small muted">원문 타임스탬프 · ${h(item.timestamp)}</p>` : ''}</article>`).join('') || '<p class="muted small">등록된 항목이 없습니다.</p>'}</section>`;
   return `<div class="detail-topbar"><button class="text-button back-button" data-command="back">← 목록</button><span>회의 상세</span><button class="text-button" data-command="original">원본 열기 ↗</button></div><div class="detail-body"><div class="eyebrow">${h(m.customer || '고객 미지정')} · ${h(m.project || '프로젝트 미지정')}</div><h2>${h(m.title)}</h2><div class="detail-date">${h(m.date || '날짜 미지정')} <span>· ${h(m.filename || 'HTML 회의록')}</span></div>${m.summary ? `<div class="summary"><span class="proof-label">한눈에 보기</span><p>${h(m.summary)}</p></div>` : ''}${section('questions', '미해결 질문')}${section('decisions', '결정 사항')}${section('actions', '챙길 일')}</div>`;
 }
+function clientId() {
+  try { return GOOGLE_CLIENT_ID || localStorage.getItem('mymeetbook.clientId') || ''; } catch { return GOOGLE_CLIENT_ID; }
+}
+function renderLogin() {
+  const restoring = authState === 'restoring';
+  app.innerHTML = `<main class="login-screen"><div class="login-window"><div class="login-titlebar"><span class="window-mark" aria-hidden="true">▥</span><span>myMeetBook</span><span class="login-private">PRIVATE WORKSPACE</span></div><div class="login-body"><img src="./icons/app.svg" width="54" height="54" alt=""><div class="eyebrow">YOUR NEXT MEETING STARTS HERE</div><h1>대화의 맥락을,<br>다음 미팅까지.</h1><p>내 Google Drive에 보관한 회의록과<br>챙길 일을 한곳에서 확인하세요.</p><div class="login-state" role="status" aria-live="polite">${restoring ? 'Google 연결을 복원하고 있습니다…' : 'Google 로그인 후 사용할 수 있습니다.'}</div>${error ? `<p class="login-error" role="alert">${h(error)}</p>` : ''}${pending ? '<p class="small muted">저장 미완료 기록이 있습니다. 저장을 시작한 계정으로 로그인하면 재시도할 수 있습니다.</p>' : ''}<button class="primary google-login" data-command="login" ${restoring ? 'disabled' : ''}><span aria-hidden="true">G</span>${restoring ? '자동 로그인 중…' : 'Google로 로그인'}</button>${!clientId() ? '<label class="client-setup">Google OAuth 클라이언트 ID<input id="setup-client-id" placeholder="…apps.googleusercontent.com" autocomplete="off"></label>' : ''}<p class="login-footnote">회의록은 내 Drive에 비공개로 저장됩니다.</p></div><div class="login-statusbar"><span>myMeetBook</span><span>${restoring ? 'Connecting…' : 'Sign in required'}</span></div></div></main>`;
+}
+async function connectGoogle({ automatic = false, selectAccount = false, force = false } = {}) {
+  if (connecting || busy) return connecting;
+  connecting = (async () => {
+    const id = clientId();
+    authState = 'restoring'; error = ''; render();
+    try {
+      if (!/^[\w.-]+\.apps\.googleusercontent\.com$/.test(id)) throw new Error('OAuth 클라이언트 ID를 설정한 뒤 로그인해 주세요.');
+      let cached = !selectAccount && !force ? readSession(id) : null;
+      let next, result;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const auth = cached || await authorize(id, { automatic, hint: selectAccount ? '' : accountHint(id), selectAccount });
+        next = new DriveStore(auth);
+        try { await next.init(); result = await next.load(); break; }
+        catch (e) { if (cached && e.code === 'AUTH_REQUIRED') { clearSession(); cached = null; } else throw e; }
+      }
+      if (store?.identity !== next.identity) { selected = ''; customer = ''; query = ''; }
+      store = next; meetings = result.meetings; duplicates = result.duplicates; authState = 'connected';
+      rememberSession(next.auth, id, next.account);
+      lastSync = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+      message = automatic ? 'Google Drive 자동 연결 완료' : 'Google Drive 연결 완료';
+      closeDialog(); render();
+    } catch (e) { authState = 'required'; error = e.message; render(); }
+  })();
+  try { await connecting; } finally { connecting = null; }
+}
+function lockSession() {
+  clearSession(); authState = 'required'; closeDialog();
+}
 function render(restore = true) {
+  if (!['connected', 'demo'].includes(authState)) { renderLogin(); return; }
   const oldScroll = $('.list-pane')?.scrollTop || 0;
   const detailScroll = $('.detail-pane')?.scrollTop || 0;
   const focus = document.activeElement?.id;
   const caret = focus === 'search-input' ? document.activeElement.selectionStart : null;
   const isDemo = store.mode === 'demo';
-  app.innerHTML = `<header class="app-header"><a class="brand" href="./" aria-label="myMeetBook 홈"><img src="./icons/app.svg" alt="" width="31" height="31"><span>myMeetBook<small>대화를 이어가는 기록</small></span></a><div class="header-actions"><span class="connection ${isDemo ? 'demo' : ''}">${isDemo ? '가상 데이터 모드' : h(store.account?.emailAddress || 'Google Drive')}</span><button class="text-button" data-command="guide">사용 가이드</button><button class="connect-button" data-command="connect" ${busy ? 'disabled' : ''}>${isDemo ? 'Google 연결' : '다시 연결'}</button>${!isDemo ? '<button class="text-button" data-command="demo">연결 해제</button>' : ''}</div></header><div class="shell"><aside class="sidebar">${nav()}<div class="sidebar-note"><span class="eyebrow">SMALL NOTES.<br>BETTER MEETINGS.</span><p>기록은 가볍게,<br>준비는 확실하게.</p></div></aside><main class="workspace ${selected ? 'has-detail' : ''}"><div class="workspace-top"><div class="mode-note">${isDemo ? '가상 예시 · 이 브라우저에만 저장됩니다. 실제 고객 자료는 Google 연결 후 가져오세요.' : '내 Google Drive · 비공개 폴더에 저장'}<span>${lastSync ? `최근 확인 ${h(lastSync)}` : ''}</span></div><div class="sync-line" role="status" aria-live="polite">${loading ? '변경 사항 확인 중…' : busy ? '저장 중… 아직 저장 완료되지 않았습니다.' : pending ? '저장 미완료 · 재시도가 필요합니다.' : h(message)}${!isDemo ? '<button class="text-button" data-command="refresh">새로고침 ↻</button>' : ''}</div>${error ? `<div class="error-banner" role="alert">${h(error)}</div>` : ''}${pending ? `<div class="pending-banner">보류된 ${pending.kind === 'import' ? '회의록' : '액션'} 저장이 있습니다. ${pending.mode === 'drive' ? '저장을 시작한 Google 계정으로 연결해 주세요.' : '가상 데이터 모드에서 재시도할 수 있습니다.'}<div><button data-command="retry" ${busy ? 'disabled' : ''}>저장 재시도</button><button data-command="discard" ${busy ? 'disabled' : ''}>보류 취소</button></div></div>` : ''}${duplicates ? `<div class="error-banner">동일 HTML의 동시 업로드 기록 ${duplicates}건을 발견해 목록에서 통합했습니다. 원본은 Drive에 유지했습니다.</div>` : ''}</div><div class="panes"><div class="list-pane">${route === 'home' ? home() : route === 'customers' ? customersPage() : searchPage()}<footer>myMeetBook · 기록에서 다음 미팅까지</footer></div><aside class="detail-pane" aria-label="회의 상세">${detail()}</aside></div></main></div>`;
+  app.innerHTML = `<header class="app-header"><a class="brand" href="./" aria-label="myMeetBook 홈"><img src="./icons/app.svg" alt="" width="31" height="31"><span>myMeetBook<small>대화를 이어가는 기록</small></span></a><div class="header-actions"><span class="connection ${isDemo ? 'demo' : ''}">${isDemo ? '가상 데이터 모드' : h(store.account?.emailAddress || 'Google Drive')}</span><button class="text-button" data-command="guide">사용 가이드</button><button class="connect-button" data-command="connect" ${busy ? 'disabled' : ''}>${isDemo ? 'Google 연결' : '계정'}</button>${!isDemo ? '<button class="text-button" data-command="demo">로그아웃</button>' : ''}</div></header><div class="shell"><aside class="sidebar">${nav()}<div class="sidebar-note"><span class="eyebrow">SMALL NOTES.<br>BETTER MEETINGS.</span><p>기록은 가볍게,<br>준비는 확실하게.</p></div></aside><main class="workspace ${selected ? 'has-detail' : ''}"><div class="workspace-top"><div class="mode-note">${isDemo ? '가상 예시 · 이 브라우저에만 저장됩니다. 실제 고객 자료는 Google 연결 후 가져오세요.' : '내 Google Drive · 비공개 폴더에 저장'}<span>${lastSync ? `최근 확인 ${h(lastSync)}` : ''}</span></div><div class="sync-line" role="status" aria-live="polite">${loading ? '변경 사항 확인 중…' : busy ? '저장 중… 아직 저장 완료되지 않았습니다.' : pending ? '저장 미완료 · 재시도가 필요합니다.' : h(message)}${!isDemo ? '<button class="text-button" data-command="refresh">새로고침 ↻</button>' : ''}</div>${error ? `<div class="error-banner" role="alert">${h(error)}</div>` : ''}${pending ? `<div class="pending-banner">보류된 ${pending.kind === 'import' ? '회의록' : '액션'} 저장이 있습니다. ${pending.mode === 'drive' ? '저장을 시작한 Google 계정으로 연결해 주세요.' : '가상 데이터 모드에서 재시도할 수 있습니다.'}<div><button data-command="retry" ${busy ? 'disabled' : ''}>저장 재시도</button><button data-command="discard" ${busy ? 'disabled' : ''}>보류 취소</button></div></div>` : ''}${duplicates ? `<div class="error-banner">동일 HTML의 동시 업로드 기록 ${duplicates}건을 발견해 목록에서 통합했습니다. 원본은 Drive에 유지했습니다.</div>` : ''}</div><div class="panes"><div class="list-pane">${route === 'home' ? home() : route === 'customers' ? customersPage() : searchPage()}<footer>myMeetBook · 기록에서 다음 미팅까지</footer></div><aside class="detail-pane" aria-label="회의 상세">${detail()}</aside></div></main></div>`;
   if (restore) { $('.list-pane').scrollTop = oldScroll; $('.detail-pane').scrollTop = detailScroll; }
   const guideButton = document.createElement('button');
   guideButton.className = 'text-button'; guideButton.dataset.command = 'guide'; guideButton.textContent = '사용 가이드 · HTML 생성 프롬프트';
@@ -79,7 +118,7 @@ function render(restore = true) {
   if (focus === 'search-input') { $('#search-input')?.focus({ preventScroll: true }); try { $('#search-input').setSelectionRange(caret, caret); } catch {} }
 }
 async function refresh({ quiet = false } = {}) {
-  if (loading || busy) return;
+  if (loading || busy || !store || !['connected', 'demo'].includes(authState)) return;
   const activeStore = store;
   loading = true; if (!quiet) error = ''; render();
   try {
@@ -90,7 +129,7 @@ async function refresh({ quiet = false } = {}) {
     lastSync = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
     if (!pending) message = activeStore.mode === 'demo' ? '이 브라우저에 저장됨' : 'Drive 변경 사항 확인됨';
     error = '';
-  } catch (e) { if (activeStore === store) { error = e.message; message = '최신 변경 사항을 확인하지 못했습니다. 표시된 내용은 이전 조회 결과입니다.'; } }
+  } catch (e) { if (activeStore === store) { error = e.message; message = '최신 변경 사항을 확인하지 못했습니다. 표시된 내용은 이전 조회 결과입니다.'; if (e.code === 'AUTH_REQUIRED') lockSession(); } }
   finally { loading = false; render(); }
 }
 function openDialog(content, wide = false) {
@@ -101,18 +140,11 @@ function openDialog(content, wide = false) {
 }
 function closeDialog() { modal.querySelector('dialog')?.close(); }
 function guide() {
-  openDialog(`<div class="dialog-content"><div class="eyebrow">QUICK START</div><h2>대화는 그대로, 준비는 빠르게.</h2><ol class="guide-steps"><li>갤럭시에서 녹음을 텍스트로 변환합니다.</li><li>ChatGPT에 생성 프롬프트와 전사 내용을 넣어 한국어 HTML을 만듭니다.</li><li>Google Drive를 연결하고 HTML을 가져옵니다.</li><li>다음 미팅 전 고객을 선택해 질문·결정·할 일을 확인합니다.</li></ol><p>가상 모드는 이 브라우저에서만 동작합니다. Google 연결 후에는 다른 기기에서도 같은 계정으로 연결할 수 있습니다.</p><div class="guide-links"><a href="./docs/chatgpt-prompt.md" target="_blank" rel="noopener">ChatGPT 생성 프롬프트 ↗</a><a href="./docs/format.md" target="_blank" rel="noopener">지원 JSON 형식 ↗</a><a href="./examples/sample-meeting.html" download>가상 HTML 내려받기 ↓</a></div><p class="small muted">원본 열기는 안전하게 변환한 보기입니다. 실행 코드·외부 리소스·스타일은 제외합니다. 저장된 HTML 파일은 원본 그대로 내려받을 수 있습니다.</p></div>`);
+  openDialog(`<div class="dialog-content"><div class="eyebrow">QUICK START</div><h2>대화는 그대로, 준비는 빠르게.</h2><ol class="guide-steps"><li>갤럭시에서 녹음을 텍스트로 변환합니다.</li><li>ChatGPT에 생성 프롬프트와 전사 내용을 넣어 한국어 HTML을 만듭니다.</li><li>Google Drive를 연결하고 HTML을 가져옵니다.</li><li>다음 미팅 전 고객을 선택해 질문·결정·할 일을 확인합니다.</li></ol><p>가상 모드는 이 브라우저에서만 동작합니다. Google 연결 후에는 다른 기기에서도 같은 계정으로 연결할 수 있습니다.</p><div class="guide-links"><a href="./docs/chatgpt-prompt.md" target="_blank" rel="noopener">ChatGPT 생성 프롬프트 ↗</a><a href="./docs/format.md" target="_blank" rel="noopener">지원 JSON 형식 ↗</a><a href="./examples/sample-meeting.html" download>가상 HTML 내려받기 ↓</a></div><p class="small muted">원본 열기는 내장 CSS와 인라인 스타일을 살린 안전 보기입니다. 실행 코드와 외부 리소스는 차단합니다. 저장된 HTML 파일은 원본 그대로 내려받을 수 있습니다.</p></div>`);
 }
 function connectDialog() {
-  const id = GOOGLE_CLIENT_ID || localStorage.getItem('mymeetbook.clientId') || '';
-  openDialog(`<form id="connect-form" class="dialog-content"><div class="eyebrow">PRIVATE GOOGLE DRIVE</div><h2>내 회의록을 함께 가져오세요.</h2><p>앱이 만든 myMeetBook 폴더에만 저장합니다. 토큰은 메모리에만 보관하며, 연결 만료나 새로고침 후에는 다시 연결합니다.</p><label>Google OAuth 웹 클라이언트 ID<input name="clientId" value="${h(id)}" required placeholder="…apps.googleusercontent.com" autocomplete="off"></label><p class="small muted">공개 클라이언트 ID만 입력하세요. client secret은 사용하지 않습니다. 설정 방법은 README를 참고하세요.</p><button class="primary" type="submit">Google 계정 선택하여 연결</button><p id="connect-error" class="form-error" role="alert"></p></form>`);
-  // Preload while the user reads, so requestAccessToken runs during a user gesture.
-  loadGoogleIdentity().catch(e => { if ($('#connect-error')) $('#connect-error').textContent = e.message; });
-  if (store.mode === 'drive') {
-    const disconnect = document.createElement('button');
-    disconnect.type = 'button'; disconnect.className = 'text-button'; disconnect.dataset.command = 'demo'; disconnect.textContent = '연결 해제하고 가상 모드로 돌아가기';
-    $('#connect-form').append(disconnect);
-  }
+  if (authState !== 'connected') { connectGoogle(); return; }
+  openDialog(`<div class="dialog-content"><div class="eyebrow">CONNECTED ACCOUNT</div><h2>Google Drive 연결됨</h2><p>${h(store.account?.emailAddress || 'Google 계정')}</p><p>다음 실행 시 현재 세션을 자동 복원합니다.</p><button class="primary" data-command="switch-account">다른 Google 계정 선택</button><button class="text-button" data-command="logout">로그아웃</button></div>`);
 }
 function editableItems(kind, title) {
   const items = draft.meeting[kind];
@@ -133,6 +165,7 @@ function collectDraft() {
 }
 async function selectFile(file) {
   if (!file) return;
+  if (!['connected', 'demo'].includes(authState)) throw new Error('Google 로그인 후 HTML을 가져올 수 있습니다.');
   if (!/\.html?$/i.test(file.name)) throw new Error('.html 또는 .htm 파일을 선택해 주세요.');
   if (file.size > 2 * 1024 * 1024) throw new Error('첫 버전은 2MB 이하 HTML을 지원합니다. 녹음·이미지를 제외한 HTML을 선택해 주세요.');
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -155,7 +188,7 @@ async function executePending() {
     savePending(null);
     message = result?.duplicate ? '같은 HTML이 이미 등록되어 있습니다. 중복 저장하지 않았습니다.' : store.mode === 'demo' ? '이 브라우저에 저장 완료' : 'Drive에 저장 완료';
     if (operation.kind === 'import') selected = operation.meeting.id;
-  } catch (e) { error = e.message; message = '저장 미완료 · 보류 기록은 이 브라우저에 유지됩니다.'; }
+  } catch (e) { error = e.message; message = '저장 미완료 · 보류 기록은 이 브라우저에 유지됩니다.'; if (e.code === 'AUTH_REQUIRED') lockSession(); }
   finally { busy = false; render(); }
   if (!pending) {
     const successMessage = message;
@@ -173,7 +206,7 @@ async function changeStatus(meetingId, actionId, status) {
   await executePending();
 }
 function originalDialog(source, title, download) {
-  openDialog(`<div class="original-header"><h2>${h(title)}</h2><p class="small muted">안전 보기 · 스크립트, 외부 요청, 이미지, 스타일을 차단했습니다.</p><button class="text-button" id="download-original">원본 HTML 내려받기 ↓</button></div><iframe id="original-frame" title="회의록 안전 보기" sandbox="" referrerpolicy="no-referrer"></iframe>`, true);
+  openDialog(`<div class="original-header"><h2>${h(title)}</h2><p class="small muted">안전 보기 · 내장 스타일 유지 · 스크립트와 외부 리소스 차단</p><button class="text-button" id="download-original">원본 HTML 내려받기 ↓</button></div><iframe id="original-frame" title="회의록 안전 보기" sandbox="" referrerpolicy="no-referrer"></iframe>`, true);
   $('#original-frame').srcdoc = safeOriginalDocument(source);
   $('#download-original').addEventListener('click', download);
 }
@@ -198,6 +231,13 @@ async function openOriginal() {
 function rememberPosition() { positions.set(route, { pane: $('.list-pane')?.scrollTop || 0, window: window.scrollY }); }
 function restorePosition() { const p = positions.get(route); if (p) requestAnimationFrame(() => { $('.list-pane').scrollTop = p.pane; window.scrollTo(0, p.window); }); }
 async function command(name) {
+  if (name === 'login') {
+    const configured = $('#setup-client-id')?.value.trim();
+    if (configured) localStorage.setItem('mymeetbook.clientId', configured);
+    await connectGoogle();
+  }
+  if (name === 'switch-account') { closeDialog(); await connectGoogle({ selectAccount: true, force: true }); }
+  if (name === 'logout') { signOut(); store = null; meetings = []; selected = ''; customer = ''; query = ''; error = ''; message = ''; authState = 'required'; closeDialog(); render(); }
   if (name === 'guide') guide();
   if (name === 'connect') connectDialog();
   if (name === 'close') closeDialog();
@@ -208,7 +248,7 @@ async function command(name) {
     if (!confirm('저장 재시도 기록을 취소할까요? 이미 Drive에 도착한 원본이나 기록은 삭제하지 않습니다. 같은 HTML을 다시 가져오면 중복을 확인합니다.')) return;
     savePending(null); error = ''; message = '보류 기록을 취소했습니다.'; await refresh();
   }
-  if (name === 'demo' && !busy) { closeDialog(); store = new DemoStore(); meetings = []; selected = ''; customer = ''; message = ''; lastSync = ''; await store.seed(); await refresh(); }
+  if (name === 'demo' && !busy) await command('logout');
   if (name === 'original') await openOriginal();
   if (name === 'back') { selected = ''; evidence = ''; render(); restorePosition(); }
   if (name === 'preview-import') {
@@ -243,6 +283,7 @@ document.addEventListener('change', async event => {
       const file = event.target.files[0];
       // Keep the picker outside render(), and reset it so the same file can be retried.
       event.target.value = '';
+      if (connecting) await connecting;
       await selectFile(file);
     }
     if (event.target.id === 'customer-filter') { customer = event.target.value; selected = ''; evidence = ''; render(false); }
@@ -252,21 +293,6 @@ document.addEventListener('change', async event => {
 document.addEventListener('input', event => { if (event.target.id === 'search-input') { query = event.target.value; render(); } });
 document.addEventListener('submit', async event => {
   event.preventDefault();
-  if (event.target.id === 'connect-form') {
-    const button = event.target.querySelector('button[type="submit"]'); button.disabled = true;
-    try {
-      const clientId = new FormData(event.target).get('clientId').trim();
-      if (!/^[\w.-]+\.apps\.googleusercontent\.com$/.test(clientId)) throw new Error('올바른 Google 웹 클라이언트 ID를 입력해 주세요.');
-      localStorage.setItem('mymeetbook.clientId', clientId);
-      const auth = await authorize(clientId), next = new DriveStore(auth);
-      await next.init();
-      // A failed initial read must not make cached demo meetings look like Drive data.
-      const result = await next.load();
-      store = next; meetings = result.meetings; duplicates = result.duplicates; selected = ''; customer = ''; error = '';
-      lastSync = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }); message = 'Google Drive 연결 완료'; closeDialog(); render();
-    } catch (e) { if ($('#connect-error')) $('#connect-error').textContent = e.message; }
-    finally { if (button.isConnected) button.disabled = false; }
-  }
   if (event.target.id === 'import-form') {
     try {
       if (pending || busy) throw new Error('보류된 저장을 먼저 완료해 주세요.');
@@ -281,14 +307,19 @@ document.addEventListener('submit', async event => {
 // Refresh only on user return, never on an interval or scheduled server call.
 let lastReturn = 0;
 function onReturn() {
-  if (document.visibilityState !== 'visible' || Date.now() - lastReturn < 1500 || busy || loading) return;
-  lastReturn = Date.now(); refresh({ quiet: true });
+  if (document.visibilityState !== 'visible' || Date.now() - lastReturn < 1500 || busy || loading || connecting || modal.querySelector('dialog[open]')) return;
+  lastReturn = Date.now();
+  if (authState === 'connected' && !validSession({ ...store.auth, clientId: clientId() }, clientId())) connectGoogle({ automatic: true });
+  else refresh({ quiet: true });
 }
 document.addEventListener('visibilitychange', onReturn);
 window.addEventListener('focus', onReturn);
-window.addEventListener('storage', e => { if (e.key === 'mymeetbook.demo.v1' && store.mode === 'demo') refresh({ quiet: true }); });
+window.addEventListener('storage', e => { if (e.key === 'mymeetbook.demo.v1' && store?.mode === 'demo') refresh({ quiet: true }); });
 window.addEventListener('online', onReturn);
-window.addEventListener('offline', () => { if (store.mode === 'drive') { error = '오프라인입니다。 변경 사항을 저장하거나 최신 상태를 확인할 수 없습니다.'; message = ''; render(); } });
+window.addEventListener('offline', () => { if (store?.mode === 'drive') { error = '오프라인입니다. 변경 사항을 저장하거나 최신 상태를 확인할 수 없습니다.'; message = ''; render(); } });
 window.addEventListener('beforeunload', event => { if (busy) { event.preventDefault(); event.returnValue = ''; } });
 render();
-try { await store.seed(); await refresh(); } catch (e) { error = e.message; render(); }
+if (demoMode) {
+  try { await store.seed(); await refresh(); } catch (e) { error = e.message; render(); }
+} else if (explicitlySignedOut()) { authState = 'required'; render(); }
+else await connectGoogle({ automatic: true });
