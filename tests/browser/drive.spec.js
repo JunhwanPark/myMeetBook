@@ -98,3 +98,18 @@ test('mock Drive: phone import, failed save retry, PC completion, return refresh
     await page.screenshot({ path: `test-results/${testInfo.project.name}-drive.png`, fullPage: true });
   } finally { await pcContext.close(); }
 });
+
+test('Drive file chooser survives return-to-app refresh before delivering the selected file', async ({ page, context }) => {
+  const drive = fakeDrive(); await drive.install(context); await connect(page);
+  const chooserPromise = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: '＋ HTML 가져오기', exact: true }).click();
+  const chooser = await chooserPromise;
+  // A native picker returns focus before it delivers input/change on some devices.
+  await page.clock.install(); await page.clock.fastForward(2000);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.locator('.sync-line')).toContainText('Drive 변경 사항 확인됨');
+  expect(await chooser.element().evaluate(input => input.isConnected)).toBe(true);
+  await chooser.setFiles(path.resolve('examples/legacy-meeting.html'));
+  await expect(page.locator('#import-form')).toBeVisible();
+  await expect(page.locator('[name="title"]')).toHaveValue('전원 모듈 평가 미팅 (가상)');
+});

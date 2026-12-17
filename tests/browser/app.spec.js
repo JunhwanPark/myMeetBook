@@ -140,3 +140,14 @@ test('mobile list restores the previous scroll position after opening a meeting'
   await expect(page.locator('#customer-filter')).toHaveValue('샘플 고객 A (가상)');
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before);
 });
+
+test('the same file can be selected again after closing import review', async ({ page }) => {
+  await ready(page);
+  await page.locator('#html-file').setInputFiles(sample);
+  await expect(page.locator('#import-form')).toBeVisible();
+  await page.getByRole('button', { name: '닫기', exact: true }).click();
+  await expect(page.locator('#html-file')).toHaveValue('');
+  await page.locator('#html-file').setInputFiles(sample);
+  await expect(page.locator('#import-form')).toBeVisible();
+  await expect(page.locator('[name="title"]')).toHaveValue('전원 모듈 평가 미팅 (가상)');
+});
