@@ -1,0 +1,142 @@
+import { test, expect } from '@playwright/test';
+import path from 'node:path';
+import fs from 'node:fs';
+const sample = path.resolve('examples/legacy-meeting.html');
+const structured = path.resolve('examples/sample-meeting.html');
+async function ready(page) {
+  await page.goto('./');
+  await expect(page.locator('.sync-line')).toContainText('이 브라우저에 저장됨');
+}
+async function importLegacy(page) {
+  await page.locator('#html-file').setInputFiles(sample);
+  await expect(page.locator('#import-form')).toBeVisible();
+  await expect(page.locator('[name="customer"]')).toHaveValue('샘플 고객 B (가상)');
+  await expect(page.locator('[name="actions.0.owner"]')).toHaveValue('');
+  await expect(page.locator('[name="actions.0.due"]')).toHaveValue('');
+  await expect(page.locator('[name="actions.0.status"]')).toHaveValue('');
+  await page.getByRole('button', { name: '이 브라우저에 저장', exact: true }).click();
+  await expect(page.locator('.sync-line')).toContainText('저장 완료');
+}
+test('import review, deduplication, status persistence, source and Chinese search', async ({ page }) => {
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await ready(page);
+  await page.locator('#html-file').setInputFiles(structured);
+  await expect(page.locator('.sync-line')).toContainText('이미 등록');
+  if (await page.getByRole('button', { name: '← 목록' }).isVisible()) await page.getByRole('button', { name: '← 목록' }).click();
+  await importLegacy(page);
+  await expect(page.locator('.detail-body h2')).toHaveText('전원 모듈 평가 미팅 (가상)');
+  await page.locator('.detail-pane [data-status="action-1"]').selectOption('완료');
+  await expect(page.locator('.sync-line')).toContainText('저장 완료');
+  await page.reload();
+  await expect(page.locator('.sync-line')).toContainText('이 브라우저에 저장됨');
+  await page.locator('[data-nav="search"]').click();
+  await page.locator('#search-input').fill('纹波');
+  await expect(page.locator('.meeting-card')).toHaveCount(1);
+  await page.locator('.meeting-card').click();
+  await expect(page.locator('.detail-pane [data-status="action-1"]')).toHaveValue('완료');
+  await page.getByRole('button', { name: '원본 열기' }).click();
+  const frame = page.frameLocator('#original-frame');
+  await expect(frame.locator('h1')).toHaveText('전원 모듈 평가 미팅 (가상)');
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: '원본 HTML 내려받기' }).click();
+  const download = await downloadPromise;
+  expect(fs.readFileSync(await download.path())).toEqual(fs.readFileSync(sample));
+  await page.getByRole('button', { name: '닫기', exact: true }).click();
+  await page.locator('#html-file').setInputFiles(sample);
+  await expect(page.locator('.sync-line')).toContainText('이미 등록');
+  const count = await page.evaluate(() => JSON.parse(localStorage.getItem('mymeetbook.demo.v1')).meetings.length);
+  expect(count).toBe(2); expect(errors).toEqual([]);
+});
+test('unrecognized or invalid structured HTML remains importable without invented metadata', async ({ page }) => {
+  await ready(page);
+  await page.locator('#html-file').setInputFiles({ name: 'unknown.html', mimeType: 'text/html', buffer: Buffer.from('<h1>가상 무형식</h1><p>仅保留原文。</p><script type="application/json" id="mymeetbook-data">broken</script>') });
+  await expect(page.locator('.info-banner').first()).toContainText('JSON을 읽지 못했습니다');
+  await expect(page.locator('[name="customer"]')).toHaveValue('');
+  await expect(page.locator('[data-kind]')).toHaveCount(0);
+  await page.getByRole('button', { name: '이 브라우저에 저장', exact: true }).click();
+  await expect(page.locator('.detail-body h2')).toHaveText('가상 무형식');
+});
+test('malicious HTML cannot execute scripts, submit, navigate or load remote resources', async ({ page }) => {
+  await ready(page);
+  const hostile = '<!doctype html><meta http-equiv="refresh" content="0;url=https://attacker.invalid/refresh"><base href="https://attacker.invalid"><style>@import "https://attacker.invalid/css";</style><h1 onclick="parent.pwned=1">가상 안전성 테스트</h1><script>parent.pwned=1;fetch("https://attacker.invalid/script")</script><img src="https://attacker.invalid/image" onerror="parent.pwned=1"><iframe src="https://attacker.invalid/frame"></iframe><svg><image href="https://attacker.invalid/svg"/></svg><form action="https://attacker.invalid/form"><button>submit</button></form><a href="javascript:parent.pwned=1">위험 링크</a><div style="background:url(https://attacker.invalid/bg)">문장</div><p>中文原文</p>';
+  const requests = [];
+  page.on('request', r => { if (r.url().includes('attacker.invalid')) requests.push(r.url()); });
+  await page.locator('#html-file').setInputFiles({ name: 'hostile.html', mimeType: 'text/html', buffer: Buffer.from(hostile) });
+  await page.getByRole('button', { name: '원본 미리보기' }).click();
+  await expect(page.locator('.preview-dialog')).toBeVisible();
+  const frame = page.frameLocator('.preview-dialog iframe');
+  await expect(frame.locator('h1')).toHaveText('가상 안전성 테스트');
+  await expect(frame.locator('script,img,iframe,svg,form,style,link,base')).toHaveCount(0);
+  await expect(frame.locator('a')).not.toHaveAttribute('href');
+  await expect(frame.locator('h1')).not.toHaveAttribute('onclick');
+  expect(await page.evaluate(() => window.pwned)).toBeUndefined();
+  expect(requests).toEqual([]);
+});
+test('customer context opens evidence and preserves filter on return; no horizontal overflow', async ({ page }, testInfo) => {
+  await ready(page); await importLegacy(page);
+  await page.locator('[data-nav="customers"]').click();
+  await page.locator('#customer-filter').selectOption('샘플 고객 B (가상)');
+  await page.locator('.evidence-card').first().click();
+  await expect(page.locator('.detail-item.highlighted blockquote')).toContainText('최종 허용 리플');
+  if (testInfo.project.name === 'mobile') {
+    await page.getByRole('button', { name: '← 목록' }).click();
+    await expect(page.locator('#customer-filter')).toHaveValue('샘플 고객 B (가상)');
+    await expect(page.locator('.list-pane')).toBeVisible();
+  } else { await expect(page.locator('.list-pane')).toBeVisible(); await expect(page.locator('.detail-pane')).toBeVisible(); }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: `test-results/${testInfo.project.name}-customer.png`, fullPage: true });
+});
+test('failed local save remains pending across reload, retry is idempotent', async ({ page }) => {
+  await ready(page);
+  await page.locator('#html-file').setInputFiles(sample);
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(k, v) { if (k === 'mymeetbook.demo.v1') throw new DOMException('Quota', 'QuotaExceededError'); return set.call(this, k, v); };
+  });
+  await page.getByRole('button', { name: '이 브라우저에 저장', exact: true }).click();
+  await expect(page.locator('.pending-banner')).toBeVisible();
+  await expect(page.locator('.sync-line')).not.toContainText('저장 완료');
+  await page.reload();
+  await expect(page.locator('.pending-banner')).toBeVisible();
+  await page.getByRole('button', { name: '저장 재시도' }).click();
+  await expect(page.locator('.pending-banner')).toHaveCount(0);
+  await expect(page.locator('.sync-line')).toContainText('저장 완료');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('mymeetbook.demo.v1')).meetings.length)).toBe(2);
+});
+
+test('structured JSON fields are editable before import and empty statuses are preserved', async ({ page }) => {
+  await ready(page);
+  const data = { schemaVersion: 1, title: '가상 구조 테스트', date: '2026-12-17', customer: '가상 고객 C', project: 'JSON', summary: '검증용', questions: [], decisions: [], actions: [{ text: '테스트 확인', owner: '', due: '', status: '', evidence: '테스트 확인', chinese: '请确认。', timestamp: '00:01:02' }] };
+  await page.locator('#html-file').setInputFiles({ name: 'structured.html', mimeType: 'text/html', buffer: Buffer.from(`<h1>가상 구조 테스트</h1><p>테스트 확인</p><p>[00:01:02] 请确认。</p><script type="application/json" id="mymeetbook-data">${JSON.stringify(data)}</script>`) });
+  await expect(page.locator('[name="actions.0.status"]')).toHaveValue('');
+  await expect(page.locator('[name="actions.0.chinese"]')).toHaveValue('请确认。');
+  await page.locator('[name="title"]').fill('확인 후 수정한 가상 제목');
+  await page.locator('[name="actions.0.owner"]').fill('나');
+  await page.getByRole('button', { name: '이 브라우저에 저장', exact: true }).click();
+  await expect(page.locator('.detail-body h2')).toHaveText('확인 후 수정한 가상 제목');
+  await expect(page.locator('.detail-pane [data-status="action-1"]')).toHaveValue('');
+  await expect(page.locator('.chinese')).toHaveText('请确认。');
+  await expect(page.locator('.detail-item')).toContainText('00:01:02');
+});
+
+test('mobile list restores the previous scroll position after opening a meeting', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile', 'Mobile navigation requirement');
+  await ready(page);
+  await page.evaluate(() => {
+    const d = JSON.parse(localStorage.getItem('mymeetbook.demo.v1'));
+    const m = d.meetings[0];
+    for (let i = 0; i < 15; i++) d.meetings.push({ ...m, id: `fictional-${i}`, title: `가상 스크롤 테스트 ${i}` });
+    localStorage.setItem('mymeetbook.demo.v1', JSON.stringify(d));
+  });
+  await page.reload();
+  await expect(page.locator('.sync-line')).toContainText('이 브라우저에 저장됨');
+  await page.locator('#customer-filter').selectOption('샘플 고객 A (가상)');
+  await page.evaluate(() => window.scrollTo(0, 650));
+  const before = await page.evaluate(() => window.scrollY);
+  expect(before).toBeGreaterThan(500);
+  await page.locator('.meeting-card').first().evaluate(node => node.click());
+  await expect(page.locator('.detail-pane')).toBeVisible();
+  await page.getByRole('button', { name: '← 목록' }).click();
+  await expect(page.locator('#customer-filter')).toHaveValue('샘플 고객 A (가상)');
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before);
+});

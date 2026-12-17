@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>샘플 고객 A · 온도 센서 적용 검토</title></head><body>
+<h1>온도 센서 적용 검토</h1>
+<p>날짜: 2026-12-15</p><p>고객: 샘플 고객 A (가상)</p><p>프로젝트: Aurora 센서 (가상)</p>
+<h2>요약</h2><p>가상의 중국 고객과 온도 센서 평가 조건을 논의했다. 통신 방식은 UART로 진행하기로 했고, 동작 온도 범위와 방열 조건은 추가 확인이 필요하다.</p>
+<h2>결정 사항</h2><ul><li>1차 평가 보드는 UART 통신으로 진행한다.</li></ul>
+<h2>미해결 질문</h2><ul><li>고객 장비의 실제 동작 온도 범위는 얼마인가?</li></ul>
+<h2>챙길 일</h2><table><thead><tr><th>내용</th><th>담당자</th><th>기한</th></tr></thead><tbody><tr><td>평가 보드 사양서를 고객에게 회신한다.</td><td>나</td><td>2026-12-21</td></tr><tr><td>고온 환경 방열 조건을 본사에 확인한다.</td><td></td><td></td></tr></tbody></table>
+<h2>중국어 발언</h2><p>[00:12:40] 第一轮测试先用UART通信。</p><p>[00:18:05] 请确认工作温度范围。</p><p>[00:22:10] 散热条件需要再确认。</p>
+<script type="application/json" id="mymeetbook-data">
+{
+  "schemaVersion": 1,
+  "title": "온도 센서 적용 검토",
+  "date": "2026-12-15",
+  "customer": "샘플 고객 A (가상)",
+  "project": "Aurora 센서 (가상)",
+  "summary": "UART로 1차 평가를 진행한다. 실제 동작 온도 범위는 고객 확인이 필요하고, 방열 조건은 본사 답변을 기다리고 있다.",
+  "decisions": [{ "text": "1차 평가 보드는 UART 통신으로 진행한다.", "evidence": "1차 평가 보드는 UART 통신으로 진행한다.", "chinese": "第一轮测试先用UART通信。", "timestamp": "00:12:40" }],
+  "questions": [{ "text": "고객 장비의 실제 동작 온도 범위는 얼마인가?", "evidence": "고객 장비의 실제 동작 온도 범위는 얼마인가?", "chinese": "请确认工作温度范围。", "timestamp": "00:18:05" }],
+  "actions": [
+    { "text": "평가 보드 사양서를 고객에게 회신한다.", "owner": "나", "due": "2026-12-21", "status": "내 회신 필요", "evidence": "평가 보드 사양서를 고객에게 회신한다.", "chinese": "", "timestamp": "" },
+    { "text": "고온 환경 방열 조건을 본사에 확인한다.", "owner": "", "due": "", "status": "본사 답변 대기", "evidence": "고온 환경 방열 조건을 본사에 확인한다.", "chinese": "散热条件需要再确认。", "timestamp": "00:22:10" }
+  ]
+}
+</script></body></html>
