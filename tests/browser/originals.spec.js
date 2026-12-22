@@ -29,7 +29,8 @@ test('unstructured full HTML opens directly, retries failures and survives refre
   expect(drive.originalReads).toHaveLength(2);
   const handle = await page.locator('#meeting-content-frame').elementHandle();
   await frame.locator('body').evaluate(() => { window.readingMarker = true; window.scrollTo(0, 120); });
-  await page.getByRole('button', { name: '새로고침' }).click();
+  await page.clock.install(); await page.clock.fastForward(2000);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.locator('.sync-line')).toContainText('Drive 변경 사항 확인됨');
   expect(await handle.evaluate(node => node.isConnected)).toBe(true);
   expect(await frame.locator('body').evaluate(() => window.readingMarker)).toBe(true);

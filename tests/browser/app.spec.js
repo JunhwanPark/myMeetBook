@@ -27,7 +27,7 @@ test('import review, deduplication, status persistence, source and Chinese searc
   await expect(page.locator('.sync-line')).toContainText('이미 등록');
   if (await page.getByRole('button', { name: '← 목록' }).isVisible()) await page.getByRole('button', { name: '← 목록' }).click();
   await importLegacy(page);
-  await expect(page.locator('.detail-body h2')).toHaveText('전원 모듈 평가 미팅 (가상)');
+  await expect(page.locator('.reader-caption h2')).toHaveText('전원 모듈 평가 미팅 (가상)');
   await expect(page.frameLocator('#meeting-content-frame').locator('h1')).toHaveText('전원 모듈 평가 미팅 (가상)');
   await expect(page.locator('.detail-section')).toHaveCount(0);
   await page.getByRole('button', { name: '액션 관리', exact: true }).click();
@@ -63,7 +63,7 @@ test('unrecognized or invalid structured HTML remains importable without invente
   await expect(page.locator('[name="customer"]')).toHaveValue('');
   await expect(page.locator('[data-kind]')).toHaveCount(0);
   await page.getByRole('button', { name: '이 브라우저에 저장', exact: true }).click();
-  await expect(page.locator('.detail-body h2')).toHaveText('가상 무형식');
+  await expect(page.locator('.reader-caption h2')).toHaveText('가상 무형식');
 });
 test('malicious HTML cannot execute scripts, submit, navigate or load remote resources', async ({ page }) => {
   await ready(page);
@@ -93,6 +93,9 @@ test('the single list searches and filters meetings, then restores both after fu
   await expect(page.locator('.list-pane')).toBeHidden();
   const bounds = await page.locator('.workspace').boundingBox();
   expect(bounds.x).toBe(0); expect(bounds.width).toBe(page.viewportSize().width);
+  const documentBounds = await page.locator('#meeting-content-frame').boundingBox();
+  expect(documentBounds.y).toBeLessThanOrEqual(64);
+  expect(documentBounds.height).toBeGreaterThan(page.viewportSize().height * 0.88);
   await page.screenshot({ path: `test-results/${testInfo.project.name}-reader.png`, fullPage: true });
   await page.getByRole('button', { name: '← 목록' }).click();
   await expect(page.locator('#customer-filter')).toHaveValue('샘플 고객 B (가상)');
@@ -129,7 +132,7 @@ test('structured JSON fields are editable before import and empty statuses are p
   await page.locator('[name="title"]').fill('확인 후 수정한 가상 제목');
   await page.locator('[name="actions.0.owner"]').fill('나');
   await page.getByRole('button', { name: '이 브라우저에 저장', exact: true }).click();
-  await expect(page.locator('.detail-body h2')).toHaveText('확인 후 수정한 가상 제목');
+  await expect(page.locator('.reader-caption h2')).toHaveText('확인 후 수정한 가상 제목');
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('mymeetbook.demo.v1')).meetings.find(m => m.title === '확인 후 수정한 가상 제목').project)).toBe('JSON');
   await expect(page.frameLocator('#meeting-content-frame').locator('body')).toContainText('[00:01:02] 请确认。');
   await page.getByRole('button', { name: '액션 관리', exact: true }).click();
