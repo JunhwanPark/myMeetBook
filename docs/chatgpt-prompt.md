@@ -1,6 +1,6 @@
 # ChatGPT에 붙여 쓸 회의록 생성 프롬프트
 
-아래 내용을 복사하고 끝에 전사 텍스트를 붙여 주세요. 고객·프로젝트 정보는 알고 있는 경우에만 제공하세요.
+아래 내용을 복사하고 끝에 전사 텍스트를 붙여 주세요. 고객 정보는 알고 있는 경우에만 제공하세요.
 
 ```text
 중국 고객 미팅 전사 내용을 한국어 HTML 회의록으로 정리해 줘.
@@ -25,14 +25,13 @@ JSON 형식:
   "title": "",
   "date": "",
   "customer": "",
-  "project": "",
   "summary": "",
   "decisions": [{"text": "", "evidence": "", "chinese": "", "timestamp": ""}],
   "questions": [{"text": "", "evidence": "", "chinese": "", "timestamp": ""}],
   "actions": [{"text": "", "owner": "", "due": "", "status": "", "evidence": "", "chinese": "", "timestamp": ""}]
 }
 
-알고 있는 고객/프로젝트 정보:
+알고 있는 고객 정보:
 [알고 있는 경우 입력, 모르면 비워 둠]
 
 전사 텍스트:

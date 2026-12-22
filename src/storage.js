@@ -26,6 +26,11 @@ export class DemoStore {
     this.write(d);
   }
   async original(meeting) { const raw = this.read().originals[meeting.id]; if (raw === undefined) throw new Error('원본이 없습니다.'); return raw; }
+  async originalBytes(meeting) {
+    const data = this.read();
+    if (data.originalBytes?.[meeting.id]) return Uint8Array.from(atob(data.originalBytes[meeting.id]), c => c.charCodeAt(0));
+    return new TextEncoder().encode(await this.original(meeting));
+  }
   async seed() {
     if (this.read().meetings.length) return;
     const response = await fetch('./examples/sample-meeting.html');

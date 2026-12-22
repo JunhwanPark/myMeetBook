@@ -20,23 +20,30 @@ async function importLegacy(page) {
 test('import review, deduplication, status persistence, source and Chinese search', async ({ page }) => {
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   await ready(page);
-  await expect(page.locator('.meeting-card').first()).toContainText('UART로 1차 평가를 진행한다.');
+  await expect(page.locator('.meeting-card').first()).toContainText('온도 센서 적용 검토');
+  await expect(page.locator('.meeting-card').first()).not.toContainText('UART로 1차 평가를 진행한다.');
   await expect(page.locator('.list-pane').getByRole('heading', { name: /챙길 일/ })).toHaveCount(0);
   await page.locator('#html-file').setInputFiles(structured);
   await expect(page.locator('.sync-line')).toContainText('이미 등록');
   if (await page.getByRole('button', { name: '← 목록' }).isVisible()) await page.getByRole('button', { name: '← 목록' }).click();
   await importLegacy(page);
   await expect(page.locator('.detail-body h2')).toHaveText('전원 모듈 평가 미팅 (가상)');
-  await page.locator('.detail-pane [data-status="action-1"]').selectOption('완료');
+  await expect(page.frameLocator('#meeting-content-frame').locator('h1')).toHaveText('전원 모듈 평가 미팅 (가상)');
+  await expect(page.locator('.detail-section')).toHaveCount(0);
+  await page.getByRole('button', { name: '액션 관리', exact: true }).click();
+  await page.locator('#actions-management [data-status="action-1"]').selectOption('완료');
   await expect(page.locator('.sync-line')).toContainText('저장 완료');
+  await page.getByRole('button', { name: '닫기', exact: true }).click();
   await page.reload();
   await expect(page.locator('.sync-line')).toContainText('이 브라우저에 저장됨');
   await page.locator('[data-nav="search"]').click();
   await page.locator('#search-input').fill('纹波');
   await expect(page.locator('.meeting-card')).toHaveCount(1);
   await page.locator('.meeting-card').click();
-  await expect(page.locator('.detail-pane [data-status="action-1"]')).toHaveValue('완료');
-  await page.getByRole('button', { name: '원본 열기' }).click();
+  await page.getByRole('button', { name: '액션 관리', exact: true }).click();
+  await expect(page.locator('#actions-management [data-status="action-1"]')).toHaveValue('완료');
+  await page.getByRole('button', { name: '닫기', exact: true }).click();
+  await page.getByRole('button', { name: '크게 보기' }).click();
   const frame = page.frameLocator('#original-frame');
   await expect(frame.locator('h1')).toHaveText('전원 모듈 평가 미팅 (가상)');
   const downloadPromise = page.waitForEvent('download');
@@ -79,7 +86,7 @@ test('customer context opens evidence and preserves filter on return; no horizon
   await page.locator('[data-nav="customers"]').click();
   await page.locator('#customer-filter').selectOption('샘플 고객 B (가상)');
   await page.locator('.evidence-card').first().click();
-  await expect(page.locator('.detail-item.highlighted blockquote')).toContainText('최종 허용 리플');
+  await expect(page.frameLocator('#meeting-content-frame').locator('body')).toContainText('최종 허용 리플');
   if (testInfo.project.name === 'mobile') {
     await page.getByRole('button', { name: '← 목록' }).click();
     await expect(page.locator('#customer-filter')).toHaveValue('샘플 고객 B (가상)');
@@ -112,13 +119,15 @@ test('structured JSON fields are editable before import and empty statuses are p
   await page.locator('#html-file').setInputFiles({ name: 'structured.html', mimeType: 'text/html', buffer: Buffer.from(`<h1>가상 구조 테스트</h1><p>테스트 확인</p><p>[00:01:02] 请确认。</p><script type="application/json" id="mymeetbook-data">${JSON.stringify(data)}</script>`) });
   await expect(page.locator('[name="actions.0.status"]')).toHaveValue('');
   await expect(page.locator('[name="actions.0.chinese"]')).toHaveValue('请确认。');
+  await expect(page.locator('[name="project"]')).toHaveCount(0);
   await page.locator('[name="title"]').fill('확인 후 수정한 가상 제목');
   await page.locator('[name="actions.0.owner"]').fill('나');
   await page.getByRole('button', { name: '이 브라우저에 저장', exact: true }).click();
   await expect(page.locator('.detail-body h2')).toHaveText('확인 후 수정한 가상 제목');
-  await expect(page.locator('.detail-pane [data-status="action-1"]')).toHaveValue('');
-  await expect(page.locator('.chinese')).toHaveText('请确认。');
-  await expect(page.locator('.detail-item')).toContainText('00:01:02');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('mymeetbook.demo.v1')).meetings.find(m => m.title === '확인 후 수정한 가상 제목').project)).toBe('JSON');
+  await expect(page.frameLocator('#meeting-content-frame').locator('body')).toContainText('[00:01:02] 请确认。');
+  await page.getByRole('button', { name: '액션 관리', exact: true }).click();
+  await expect(page.locator('#actions-management [data-status="action-1"]')).toHaveValue('');
 });
 
 test('mobile list restores the previous scroll position after opening a meeting', async ({ page }, testInfo) => {

@@ -19,7 +19,9 @@ test('embedded styles, inline styles, selectors and responsive layout survive pr
   await page.getByRole('button', { name: '← 가져오기 확인으로' }).click();
   await page.getByRole('button', { name: '이 브라우저에 저장', exact: true }).click();
   await expect(page.locator('.sync-line')).toContainText('저장 완료');
-  await page.getByRole('button', { name: '원본 열기' }).click();
+  await expect(page.frameLocator('#meeting-content-frame').locator('#meeting-title')).toHaveCSS('color', 'rgb(23, 50, 77)');
+  await expect(page.frameLocator('#meeting-content-frame').locator('.callout')).toHaveCSS('font-weight', '600');
+  await page.getByRole('button', { name: '크게 보기' }).click();
   const original = page.frameLocator('#original-frame');
   await expect(original.locator('#meeting-title')).toHaveCSS('color', 'rgb(23, 50, 77)');
   await expect(original.locator('.callout')).toHaveCSS('font-weight', '600');
@@ -84,6 +86,14 @@ test('CSS renders but external CSS, fonts, URLs and script execution remain bloc
     return Boolean(window.parentInlineScriptExecuted);
   });
   expect(parentScriptExecuted).toBe(false);
+  expect(await page.evaluate(() => window.pwned)).toBeUndefined();
+  expect(attempts).toEqual([]);
+  await page.getByRole('button', { name: '← 가져오기 확인으로' }).click();
+  await page.getByRole('button', { name: '이 브라우저에 저장', exact: true }).click();
+  const document = page.frameLocator('#meeting-content-frame');
+  await expect(document.locator('h1')).toHaveCSS('color', 'rgb(9, 99, 88)');
+  await expect(document.locator('script,img,iframe,form,link,base')).toHaveCount(0);
+  await document.locator('body').evaluate(() => document.fonts.ready);
   expect(await page.evaluate(() => window.pwned)).toBeUndefined();
   expect(attempts).toEqual([]);
 });

@@ -1,5 +1,6 @@
-export function fakeDrive({ authMode = 'success' } = {}) {
+export function fakeDrive({ authMode = 'success', failOriginalReads = 0 } = {}) {
   const files = new Map();
+  const originalReads = [];
   let sequence = 0, failMetadata = true, loseStatusResponse = true;
   async function install(context) {
     await context.addInitScript(mode => {
@@ -51,9 +52,15 @@ export function fakeDrive({ authMode = 'success' } = {}) {
       }
       const file = files.get(decodeURIComponent(u.pathname.split('/').at(-1)));
       if (!file) return json({ error: { message: 'Not found' } }, 404);
-      if (u.searchParams.get('alt') === 'media') return route.fulfill({ status: 200, body: file.data });
+      if (u.searchParams.get('alt') === 'media') {
+        if (file.appProperties.mymeetbook === 'original-v1') {
+          originalReads.push(file.id);
+          if (failOriginalReads > 0) { failOriginalReads--; return json({ error: { message: '원본 조회 실패 (가상)' } }, 503); }
+        }
+        return route.fulfill({ status: 200, body: file.data });
+      }
       return json(file);
     });
   }
-  return { files, install };
+  return { files, install, originalReads };
 }
