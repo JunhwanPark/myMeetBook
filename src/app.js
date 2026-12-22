@@ -30,19 +30,16 @@ function filter() {
 }
 function empty(title, description) { return `<div class="empty"><span class="empty-icon" aria-hidden="true">▥</span><h3>${h(title)}</h3><p>${h(description)}</p></div>`; }
 function meetingCard(m) {
-  return `<button class="meeting-card ${selected === m.id ? 'selected' : ''}" data-meeting="${m.id}"><div class="eyebrow">${h(m.customer || '고객 미지정')}<span>${h(m.date || '날짜 미지정')}</span></div><h3>${h(m.title || '제목 없는 회의')}</h3><p>${h(m.summary || m.project || '회의 내용을 확인하세요.')}</p><div class="card-footer"><span>${h(m.project || '프로젝트 미지정')}</span><span>미완료 ${m.actions.filter(a => a.status !== '완료').length}건 <span aria-hidden="true">↗</span></span></div></button>`;
-}
-function actionCard(action) {
-  const m = action.meeting;
-  return `<article class="action-card ${action.status === '완료' ? 'completed' : ''}"><div class="eyebrow">${h(m.customer || '고객 미지정')} <span>${h(m.project || '프로젝트 미지정')}</span></div><button class="item-link" data-meeting="${m.id}" data-evidence="${action.id}">${h(action.text)}</button><div class="action-meta"><span class="${isOverdue(action) ? 'overdue' : ''}">${action.due ? `${isOverdue(action) ? '기한 경과 · ' : ''}${h(action.due)}` : '기한 미지정'}${action.owner ? ` · ${h(action.owner)}` : ''}</span><select aria-label="${h(action.text)} 상태" data-status="${action.id}" data-mid="${m.id}" ${busy || pending ? 'disabled' : ''}>${statusOptions(action.status)}</select></div></article>`;
+  const summaryFocus = route === 'home';
+  const description = summaryFocus ? m.summary || '등록된 요약이 없습니다. 회의록을 열어 내용을 확인하세요.' : m.summary || m.project || '회의 내용을 확인하세요.';
+  return `<button class="meeting-card ${summaryFocus ? 'summary-card' : ''} ${selected === m.id ? 'selected' : ''}" data-meeting="${m.id}"><div class="eyebrow">${h(m.customer || '고객 미지정')}<span>${h(m.date || '날짜 미지정')}</span></div><h3>${h(m.title || '제목 없는 회의')}</h3>${summaryFocus ? '<span class="summary-label">회의 요약</span>' : ''}<p>${h(description)}</p><div class="card-footer"><span>${h(m.project || '프로젝트 미지정')}</span><span>${summaryFocus ? '회의록 열기' : `미완료 ${m.actions.filter(a => a.status !== '완료').length}건`} <span aria-hidden="true">↗</span></span></div></button>`;
 }
 function evidenceCard(item, label) {
   return `<button class="evidence-card" data-meeting="${item.meeting.id}" data-evidence="${item.id}"><span class="eyebrow">${h(label)} · ${h(item.meeting.project || '프로젝트 미지정')}</span><strong>${h(item.text)}</strong><span class="muted">${h(item.meeting.date || '날짜 미지정')} · ${h(item.meeting.title)}</span><span class="proof">${h(item.evidence || '연결된 회의에서 확인하기')} <span aria-hidden="true">↗</span></span></button>`;
 }
 function home() {
-  const actions = flatItems('actions').filter(a => a.status !== '완료');
-  actions.sort((a, b) => Number(isOverdue(b)) - Number(isOverdue(a)) || (a.due || '9999').localeCompare(b.due || '9999'));
-  return `<div class="page-heading"><div><div class="eyebrow">YOUR MEETING COMPANION</div><h1>회의 다음을 준비하다<span class="teal-dot">.</span></h1><p>지난 대화에서, 다음 행동으로.</p></div></div><div class="toolbar"><button class="primary" data-command="import" ${busy || pending ? 'disabled' : ''}>＋ HTML 가져오기</button>${filter()}</div><section><div class="section-heading"><h2>챙길 일 <span class="count">${actions.length}</span></h2><span>미완료 항목</span></div>${actions.length ? `<div class="action-list">${actions.map(actionCard).join('')}</div>` : empty('지금 챙길 일이 없습니다', '회의록을 가져오면 확인한 액션을 여기에 모아 드립니다.')}</section><section><div class="section-heading"><h2>최근 회의 <span class="count">${displayMeetings().length}</span></h2><span>최근 날짜순</span></div><div class="meeting-list">${displayMeetings().map(meetingCard).join('') || empty('첫 회의록을 가져오세요', 'ChatGPT로 만든 HTML을 그대로 보관할 수 있습니다.')}</div></section>`;
+  const list = displayMeetings();
+  return `<div class="page-heading"><div><div class="eyebrow">YOUR MEETING COMPANION</div><h1>최근 대화를 한눈에<span class="teal-dot">.</span></h1><p>회의 요약을 확인하고, 필요한 맥락으로 이어가세요.</p></div></div><div class="toolbar"><button class="primary" data-command="import" ${busy || pending ? 'disabled' : ''}>＋ HTML 가져오기</button>${filter()}</div><section><div class="section-heading"><h2>최근 회의록 <span class="count">${list.length}</span></h2><span>최근 날짜순</span></div><div class="meeting-list">${list.map(meetingCard).join('') || empty('첫 회의록을 가져오세요', '회의록을 가져오면 요약을 여기에 모아 보여드립니다.')}</div></section>`;
 }
 function customersPage() {
   const list = displayMeetings();
@@ -55,7 +52,7 @@ function searchPage() {
 }
 function detail() {
   const m = meetings.find(m => m.id === selected);
-  if (!m) return `<div class="detail-placeholder"><div class="book-illustration">▥</div><div class="eyebrow">KEEP THE CONTEXT</div><h2>좋은 미팅은<br>지난 대화에서 시작됩니다.</h2><p>회의나 챙길 일을 선택해<br>맥락과 근거를 함께 확인하세요.</p></div>`;
+  if (!m) return `<div class="detail-placeholder"><div class="book-illustration">▥</div><div class="eyebrow">KEEP THE CONTEXT</div><h2>좋은 미팅은<br>지난 대화에서 시작됩니다.</h2><p>회의를 선택해<br>맥락과 근거를 함께 확인하세요.</p></div>`;
   const section = (key, title) => `<section class="detail-section"><h3>${title} <span class="count">${m[key].length}</span></h3>${m[key].map(item => `<article id="detail-${item.id}" class="detail-item ${evidence === item.id ? 'highlighted' : ''}"><p class="item-title">${h(item.text)}</p>${key === 'actions' ? `<div class="action-meta"><span class="${isOverdue(item) ? 'overdue' : ''}">${h(item.owner || '담당자 미지정')} · ${h(item.due || '기한 미지정')}</span><select data-status="${item.id}" data-mid="${m.id}" aria-label="${h(item.text)} 상태" ${busy || pending ? 'disabled' : ''}>${statusOptions(item.status)}</select></div>` : ''}${item.evidence ? `<blockquote><span class="proof-label">근거</span>${h(item.evidence)}</blockquote>` : '<p class="small muted">근거 문장 미등록 · 원본에서 확인해 주세요.</p>'}${item.chinese ? `<p lang="zh" class="chinese">${h(item.chinese)}</p>` : ''}${item.timestamp ? `<p class="small muted">원문 타임스탬프 · ${h(item.timestamp)}</p>` : ''}</article>`).join('') || '<p class="muted small">등록된 항목이 없습니다.</p>'}</section>`;
   return `<div class="detail-topbar"><button class="text-button back-button" data-command="back">← 목록</button><span>회의 상세</span><button class="text-button" data-command="original">원본 열기 ↗</button></div><div class="detail-body"><div class="eyebrow">${h(m.customer || '고객 미지정')} · ${h(m.project || '프로젝트 미지정')}</div><h2>${h(m.title)}</h2><div class="detail-date">${h(m.date || '날짜 미지정')} <span>· ${h(m.filename || 'HTML 회의록')}</span></div>${m.summary ? `<div class="summary"><span class="proof-label">한눈에 보기</span><p>${h(m.summary)}</p></div>` : ''}${section('questions', '미해결 질문')}${section('decisions', '결정 사항')}${section('actions', '챙길 일')}</div>`;
 }

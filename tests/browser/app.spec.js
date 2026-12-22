@@ -20,6 +20,8 @@ async function importLegacy(page) {
 test('import review, deduplication, status persistence, source and Chinese search', async ({ page }) => {
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   await ready(page);
+  await expect(page.locator('.meeting-card').first()).toContainText('UART로 1차 평가를 진행한다.');
+  await expect(page.locator('.list-pane').getByRole('heading', { name: /챙길 일/ })).toHaveCount(0);
   await page.locator('#html-file').setInputFiles(structured);
   await expect(page.locator('.sync-line')).toContainText('이미 등록');
   if (await page.getByRole('button', { name: '← 목록' }).isVisible()) await page.getByRole('button', { name: '← 목록' }).click();
