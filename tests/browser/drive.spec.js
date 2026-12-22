@@ -38,9 +38,7 @@ test('mock Drive: phone import, failed save retry, PC completion, return refresh
     await page.getByRole('button', { name: '액션 관리', exact: true }).click();
     await expect(page.locator('#actions-management [data-status="action-1"]')).toHaveValue('완료');
     await page.getByRole('button', { name: '닫기', exact: true }).click();
-    await page.getByRole('button', { name: '크게 보기' }).click();
-    await expect(page.frameLocator('#original-frame').locator('h1')).toHaveText('전원 모듈 평가 미팅 (가상)');
-    await page.getByRole('button', { name: '닫기', exact: true }).click();
+    await expect(page.frameLocator('#meeting-content-frame').locator('h1')).toHaveText('전원 모듈 평가 미팅 (가상)');
     await page.locator('#html-file').setInputFiles(path.resolve('examples/legacy-meeting.html'));
     await expect(page.locator('.sync-line')).toContainText('이미 등록');
     expect([...drive.files.values()].filter(f => f.appProperties.mymeetbook === 'meeting-v1')).toHaveLength(1);

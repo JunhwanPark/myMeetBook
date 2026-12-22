@@ -10,22 +10,19 @@ const $ = s => document.querySelector(s);
 const app = $('#app'), modal = $('#modal-root');
 const PENDING = 'mymeetbook.pending.v1';
 const demoMode = new URLSearchParams(location.search).get('demo') === '1';
-let store = demoMode ? new DemoStore() : null, meetings = [], route = 'home', customer = '', query = '', selected = '', evidence = '';
+let store = demoMode ? new DemoStore() : null, meetings = [], customer = '', query = '', selected = '';
 let busy = false, loading = false, pending = null, message = '', error = '', lastSync = '', duplicates = 0, draft = null;
 let authState = demoMode ? 'demo' : 'restoring', connecting = null;
-const positions = new Map();
+let listPosition = { pane: 0, window: 0 };
 const originals = new OriginalDocuments(safeOriginalDocument);
 try { pending = JSON.parse(localStorage.getItem(PENDING) || 'null'); } catch { error = '보류 중인 저장 기록을 읽지 못했습니다. 브라우저 저장소를 확인해 주세요.'; }
-const icon = (name) => ({ home: '⌂', customers: '▤', search: '⌕', book: '▥' }[name] || '•');
 function savePending(value) {
   if (value) localStorage.setItem(PENDING, JSON.stringify(value));
   else localStorage.removeItem(PENDING);
   pending = value;
 }
 function displayMeetings() { return meetings.filter(m => !customer || m.customer === customer); }
-function flatItems(kind, list = displayMeetings()) { return list.flatMap(m => m[kind].map(item => ({ ...item, meeting: m }))); }
 function statusOptions(value) { return `<option value="" ${!value ? 'selected' : ''}>상태 미지정</option>${STATUSES.map(s => `<option ${s === value ? 'selected' : ''}>${s}</option>`).join('')}`; }
-function nav() { return `<nav class="navigation" aria-label="주 메뉴">${[['home', '홈'], ['customers', '고객'], ['search', '검색']].map(([id, label]) => `<button data-nav="${id}" class="nav-item ${route === id ? 'active' : ''}" ${route === id ? 'aria-current="page"' : ''}><span aria-hidden="true">${icon(id)}</span>${label}</button>`).join('')}</nav>`; }
 function filter() {
   const customers = [...new Set(meetings.map(m => m.customer).filter(Boolean))].sort();
   return `<label class="filter-label">고객 <select id="customer-filter" aria-label="고객 필터"><option value="">모든 고객</option>${customers.map(c => `<option value="${h(c)}" ${customer === c ? 'selected' : ''}>${h(c)}</option>`).join('')}</select></label>`;
@@ -34,28 +31,17 @@ function empty(title, description) { return `<div class="empty"><span class="emp
 function meetingCard(m) {
   return `<button class="meeting-card ${selected === m.id ? 'selected' : ''}" data-meeting="${m.id}"><div class="eyebrow">${h(m.customer || '고객 미지정')}<span>${h(m.date || '날짜 미지정')}</span></div><div class="meeting-card-heading"><h3>${h(m.title || '제목 없는 회의')}</h3><span aria-hidden="true">↗</span></div></button>`;
 }
-function evidenceCard(item, label) {
-  return `<button class="evidence-card" data-meeting="${item.meeting.id}" data-evidence="${item.id}"><span class="eyebrow">${h(label)}</span><strong>${h(item.text)}</strong><span class="muted">${h(item.meeting.date || '날짜 미지정')} · ${h(item.meeting.title)}</span><span class="proof">${h(item.evidence || '연결된 회의에서 확인하기')} <span aria-hidden="true">↗</span></span></button>`;
-}
 function home() {
-  const list = displayMeetings();
-  return `<div class="page-heading"><div><div class="eyebrow">YOUR MEETING COMPANION</div><h1>최근 대화를 한눈에<span class="teal-dot">.</span></h1><p>회의를 선택하면 전체 내용을 바로 볼 수 있습니다.</p></div></div><div class="toolbar"><button class="primary" data-command="import" ${busy || pending ? 'disabled' : ''}>＋ HTML 가져오기</button>${filter()}</div><section><div class="section-heading"><h2>최근 회의록 <span class="count">${list.length}</span></h2><span>최근 날짜순</span></div><div class="meeting-list">${list.map(meetingCard).join('') || empty('첫 회의록을 가져오세요', 'HTML 회의록을 가져와 고객별로 모아보세요.')}</div></section>`;
-}
-function customersPage() {
-  const list = displayMeetings();
-  const questions = flatItems('questions', list), decisions = flatItems('decisions', list);
-  return `<div class="page-heading"><div class="eyebrow">CUSTOMER BRIEF</div><h1>고객을 만나기 전에<span class="teal-dot">.</span></h1><p>질문과 결정을 먼저 확인하세요.</p></div><div class="toolbar">${filter()}</div><section><div class="section-heading"><h2>미해결 질문 <span class="count">${questions.length}</span></h2></div>${questions.map(i => evidenceCard(i, i.meeting.customer || '고객 미지정')).join('') || empty('등록된 미해결 질문이 없습니다', '가져오기 화면에서 질문을 확인하고 추가할 수 있습니다.')}</section><section><div class="section-heading"><h2>최근 결정 <span class="count">${decisions.length}</span></h2></div>${decisions.map(i => evidenceCard(i, i.meeting.customer || '고객 미지정')).join('') || '<p class="muted">등록된 결정이 없습니다.</p>'}</section><section><div class="section-heading"><h2>회의 이력</h2></div>${list.map(meetingCard).join('') || '<p class="muted">회의록이 없습니다.</p>'}</section>`;
-}
-function searchPage() {
-  const results = searchMeetings(displayMeetings(), query);
-  return `<div class="page-heading"><div class="eyebrow">FIND THE CONTEXT</div><h1>기억 대신, 검색<span class="teal-dot">.</span></h1><p>한국어 요약부터 중국어 원문까지.</p></div><label class="search-box"><span aria-hidden="true">⌕</span><input id="search-input" type="search" value="${h(query)}" placeholder="고객, 기술 용어, 회의 내용 검색" aria-label="회의록 검색"></label><div class="toolbar">${filter()}</div><div class="section-heading"><h2>${query ? '검색 결과' : '전체 회의'} <span class="count">${results.length}</span></h2></div>${results.map(meetingCard).join('') || empty('검색 결과가 없습니다', '다른 검색어나 고객 필터를 사용해 보세요.')}`;
+  const list = searchMeetings(displayMeetings(), query);
+  const filtered = Boolean(query.trim() || customer);
+  return `<div class="page-heading"><div><div class="eyebrow">YOUR MEETING COMPANION</div><h1>최근 대화를 한눈에<span class="teal-dot">.</span></h1><p>회의를 선택하면 전체 화면으로 열립니다.</p></div></div><div class="toolbar"><button class="primary" data-command="import" ${busy || pending ? 'disabled' : ''}>＋ HTML 가져오기</button>${filter()}</div><label class="search-box"><span aria-hidden="true">⌕</span><input id="search-input" type="search" value="${h(query)}" placeholder="고객, 제목, 기술 용어, 회의 내용 검색" aria-label="회의록 검색"></label><section><div class="section-heading"><h2>${filtered ? '검색 결과' : '미팅 목록'} <span class="count">${list.length}</span></h2><span>최근 날짜순</span></div><div class="meeting-list">${list.map(meetingCard).join('') || (filtered ? empty('검색 결과가 없습니다', '검색어나 고객 필터를 변경해 보세요.') + '<button class="text-button" data-command="clear-search">검색 및 필터 초기화</button>' : empty('첫 회의록을 가져오세요', 'HTML 회의록을 가져와 고객별로 모아보세요.'))}</div></section>`;
 }
 function detail() {
   const m = meetings.find(m => m.id === selected);
-  if (!m) return `<div class="detail-placeholder"><div class="book-illustration">▥</div><div class="eyebrow">KEEP THE CONTEXT</div><h2>회의록을 그대로 읽어보세요.</h2><p>회의를 선택하면 HTML 전체 내용을<br>원래 디자인으로 보여드립니다.</p></div>`;
+  if (!m) return '';
   const entry = originals.entry(store, m);
   const content = entry?.state === 'ready' ? '<iframe id="meeting-content-frame" class="meeting-content-frame" title="회의록 전체 내용" sandbox="" referrerpolicy="no-referrer"></iframe>' : entry?.state === 'error' ? `<div class="document-error" role="alert"><p>${h(entry.error.message)}</p><button data-command="retry-original">회의록 다시 불러오기</button></div>` : '<div class="document-loading" role="status">회의록을 불러오고 있습니다…</div>';
-  return `<div class="detail-topbar"><button class="text-button back-button" data-command="back">← 목록</button><span>회의록</span><div class="document-tools">${m.actions.length ? '<button class="text-button" data-command="actions">액션 관리</button>' : ''}<button class="text-button" data-command="download-original">HTML 내려받기 ↓</button><button class="text-button" data-command="original">크게 보기 ↗</button></div></div><div class="detail-body document-body"><div class="document-heading"><div class="eyebrow">${h(m.customer || '고객 미지정')}</div><h2>${h(m.title)}</h2><div class="detail-date">${h(m.date || '날짜 미지정')}</div><p class="document-safety">내장 스타일 유지 · 스크립트와 외부 리소스 차단</p></div>${content}</div>`;
+  return `<div class="detail-topbar"><button class="text-button back-button" data-command="back">← 목록</button><span>회의록</span><div class="document-tools">${m.actions.length ? '<button class="text-button" data-command="actions">액션 관리</button>' : ''}<button class="text-button" data-command="download-original">HTML 내려받기 ↓</button></div></div><div class="detail-body document-body"><div class="document-heading"><div class="eyebrow">${h(m.customer || '고객 미지정')}</div><h2>${h(m.title)}</h2><div class="detail-date">${h(m.date || '날짜 미지정')}</div><p class="document-safety">내장 스타일 유지 · 스크립트와 외부 리소스 차단</p></div>${content}</div>`;
 }
 function documentViewKey() {
   const m = meetings.find(m => m.id === selected);
@@ -66,7 +52,7 @@ function updateWorkspace(markup) {
   if (!app.querySelector('.workspace')) { app.innerHTML = markup; return; }
   // Keep the live sandbox iframe attached during refresh/status changes so its
   // reading position survives. Detached iframes would lose their browsing context.
-  for (const selector of ['.app-header', '.sidebar', '.workspace-top', '.list-pane']) {
+  for (const selector of ['.app-header', '.workspace-top', '.list-pane']) {
     const current = app.querySelector(selector), next = template.content.querySelector(selector);
     current.replaceChildren(...next.childNodes);
   }
@@ -133,8 +119,9 @@ function render(restore = true) {
   const focus = document.activeElement?.id;
   const caret = focus === 'search-input' ? document.activeElement.selectionStart : null;
   const isDemo = store.mode === 'demo';
-  const markup = `<header class="app-header"><a class="brand" href="./" aria-label="myMeetBook 홈"><img src="./icons/app.svg" alt="" width="31" height="31"><span>myMeetBook<small>대화를 이어가는 기록</small></span></a><div class="header-actions"><span class="connection ${isDemo ? 'demo' : ''}">${isDemo ? '가상 데이터 모드' : h(store.account?.emailAddress || 'Google Drive')}</span><button class="text-button" data-command="guide">사용 가이드</button><button class="connect-button" data-command="connect" ${busy ? 'disabled' : ''}>${isDemo ? 'Google 연결' : '계정'}</button>${!isDemo ? '<button class="text-button" data-command="demo">로그아웃</button>' : ''}</div></header><div class="shell"><aside class="sidebar">${nav()}<div class="sidebar-note"><span class="eyebrow">SMALL NOTES.<br>BETTER MEETINGS.</span><p>기록은 가볍게,<br>준비는 확실하게.</p></div></aside><main class="workspace ${selected ? 'has-detail' : ''}"><div class="workspace-top"><div class="mode-note">${isDemo ? '가상 예시 · 이 브라우저에만 저장됩니다. 실제 고객 자료는 Google 연결 후 가져오세요.' : '내 Google Drive · 비공개 폴더에 저장'}<span>${lastSync ? `최근 확인 ${h(lastSync)}` : ''}</span></div><div class="sync-line" role="status" aria-live="polite">${loading ? '변경 사항 확인 중…' : busy ? '저장 중… 아직 저장 완료되지 않았습니다.' : pending ? '저장 미완료 · 재시도가 필요합니다.' : h(message)}${!isDemo ? '<button class="text-button" data-command="refresh">새로고침 ↻</button>' : ''}</div>${error ? `<div class="error-banner" role="alert">${h(error)}</div>` : ''}${pending ? `<div class="pending-banner">보류된 ${pending.kind === 'import' ? '회의록' : '액션'} 저장이 있습니다. ${pending.mode === 'drive' ? '저장을 시작한 Google 계정으로 연결해 주세요.' : '가상 데이터 모드에서 재시도할 수 있습니다.'}<div><button data-command="retry" ${busy ? 'disabled' : ''}>저장 재시도</button><button data-command="discard" ${busy ? 'disabled' : ''}>보류 취소</button></div></div>` : ''}${duplicates ? `<div class="error-banner">동일 HTML의 동시 업로드 기록 ${duplicates}건을 발견해 목록에서 통합했습니다. 원본은 Drive에 유지했습니다.</div>` : ''}</div><div class="panes"><div class="list-pane">${route === 'home' ? home() : route === 'customers' ? customersPage() : searchPage()}<footer>myMeetBook · 기록에서 다음 미팅까지<span class="author-credit">Made by June</span></footer></div><aside class="detail-pane" data-document="${h(documentViewKey())}" aria-label="회의 상세">${detail()}</aside></div></main></div>`;
+  const markup = `<header class="app-header"><a class="brand" href="./" aria-label="myMeetBook 홈"><img src="./icons/app.svg" alt="" width="31" height="31"><span>myMeetBook<small>대화를 이어가는 기록</small></span></a><div class="header-actions"><span class="connection ${isDemo ? 'demo' : ''}">${isDemo ? '가상 데이터 모드' : h(store.account?.emailAddress || 'Google Drive')}</span><button class="text-button" data-command="guide">사용 가이드</button><button class="connect-button" data-command="connect" ${busy ? 'disabled' : ''}>${isDemo ? 'Google 연결' : '계정'}</button>${!isDemo ? '<button class="text-button" data-command="demo">로그아웃</button>' : ''}</div></header><div class="shell"><main class="workspace ${selected ? 'has-detail' : ''}"><div class="workspace-top"><div class="mode-note">${isDemo ? '가상 예시 · 이 브라우저에만 저장됩니다. 실제 고객 자료는 Google 연결 후 가져오세요.' : '내 Google Drive · 비공개 폴더에 저장'}<span>${lastSync ? `최근 확인 ${h(lastSync)}` : ''}</span></div><div class="sync-line" role="status" aria-live="polite">${loading ? '변경 사항 확인 중…' : busy ? '저장 중… 아직 저장 완료되지 않았습니다.' : pending ? '저장 미완료 · 재시도가 필요합니다.' : h(message)}${!isDemo ? '<button class="text-button" data-command="refresh">새로고침 ↻</button>' : ''}</div>${error ? `<div class="error-banner" role="alert">${h(error)}</div>` : ''}${pending ? `<div class="pending-banner">보류된 ${pending.kind === 'import' ? '회의록' : '액션'} 저장이 있습니다. ${pending.mode === 'drive' ? '저장을 시작한 Google 계정으로 연결해 주세요.' : '가상 데이터 모드에서 재시도할 수 있습니다.'}<div><button data-command="retry" ${busy ? 'disabled' : ''}>저장 재시도</button><button data-command="discard" ${busy ? 'disabled' : ''}>보류 취소</button></div></div>` : ''}${duplicates ? `<div class="error-banner">동일 HTML의 동시 업로드 기록 ${duplicates}건을 발견해 목록에서 통합했습니다. 원본은 Drive에 유지했습니다.</div>` : ''}</div><div class="panes"><div class="list-pane">${home()}<footer>myMeetBook · 기록에서 다음 미팅까지<span class="author-credit">Made by June</span></footer></div><aside class="detail-pane" data-document="${h(documentViewKey())}" aria-label="회의 상세">${detail()}</aside></div></main></div>`;
   updateWorkspace(markup);
+  app.querySelector('.app-header').inert = Boolean(selected);
   if (restore) { $('.list-pane').scrollTop = oldScroll; $('.detail-pane').scrollTop = detailScroll; }
   const guideButton = document.createElement('button');
   guideButton.className = 'text-button'; guideButton.dataset.command = 'guide'; guideButton.textContent = '사용 가이드 · HTML 생성 프롬프트';
@@ -175,7 +162,7 @@ function openDialog(content, wide = false) {
 }
 function closeDialog() { modal.querySelector('dialog')?.close(); }
 function guide() {
-  openDialog(`<div class="dialog-content"><div class="eyebrow">QUICK START</div><h2>대화는 그대로, 준비는 빠르게.</h2><ol class="guide-steps"><li>갤럭시에서 녹음을 텍스트로 변환합니다.</li><li>ChatGPT에 생성 프롬프트와 전사 내용을 넣어 한국어 HTML을 만듭니다.</li><li>Google Drive를 연결하고 HTML을 가져옵니다.</li><li>다음 미팅 전 고객을 선택해 질문·결정·할 일을 확인합니다.</li></ol><p>가상 모드는 이 브라우저에서만 동작합니다. Google 연결 후에는 다른 기기에서도 같은 계정으로 연결할 수 있습니다.</p><div class="guide-links"><a href="./docs/chatgpt-prompt.md" target="_blank" rel="noopener">ChatGPT 생성 프롬프트 ↗</a><a href="./docs/format.md" target="_blank" rel="noopener">지원 JSON 형식 ↗</a><a href="./examples/sample-meeting.html" download>가상 HTML 내려받기 ↓</a></div><p class="small muted">원본 열기는 내장 CSS와 인라인 스타일을 살린 안전 보기입니다. 실행 코드와 외부 리소스는 차단합니다. 저장된 HTML 파일은 원본 그대로 내려받을 수 있습니다.</p></div>`);
+  openDialog(`<div class="dialog-content"><div class="eyebrow">QUICK START</div><h2>대화는 그대로, 준비는 빠르게.</h2><ol class="guide-steps"><li>갤럭시에서 녹음을 텍스트로 변환합니다.</li><li>ChatGPT에 생성 프롬프트와 전사 내용을 넣어 한국어 HTML을 만듭니다.</li><li>Google Drive를 연결하고 HTML을 가져옵니다.</li><li>검색하거나 고객을 선택한 뒤 회의록 전체를 읽습니다.</li></ol><p>가상 모드는 이 브라우저에서만 동작합니다. Google 연결 후에는 다른 기기에서도 같은 계정으로 연결할 수 있습니다.</p><div class="guide-links"><a href="./docs/chatgpt-prompt.md" target="_blank" rel="noopener">ChatGPT 생성 프롬프트 ↗</a><a href="./docs/format.md" target="_blank" rel="noopener">지원 JSON 형식 ↗</a><a href="./examples/sample-meeting.html" download>가상 HTML 내려받기 ↓</a></div><p class="small muted">원본 열기는 내장 CSS와 인라인 스타일을 살린 안전 보기입니다. 실행 코드와 외부 리소스는 차단합니다. 저장된 HTML 파일은 원본 그대로 내려받을 수 있습니다.</p></div>`);
 }
 function connectDialog() {
   if (authState !== 'connected') { connectGoogle(); return; }
@@ -206,7 +193,7 @@ async function selectFile(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const original = decodeHTML(bytes);
   const id = await hashBytes(bytes);
-  if (meetings.some(m => m.id === id)) { message = '같은 파일이 이미 등록되어 있습니다. 기존 회의를 열었습니다.'; selected = id; render(); return; }
+  if (meetings.some(m => m.id === id)) { message = '같은 파일이 이미 등록되어 있습니다. 기존 회의를 열었습니다.'; rememberPosition(); selected = id; render(); return; }
   let binary = '';
   for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
   draft = { ...parseHTML(original, file.name), id, filename: file.name, original, originalBase64: btoa(binary) };
@@ -240,22 +227,10 @@ async function changeStatus(meetingId, actionId, status) {
   try { savePending(operation); } catch { error = '브라우저 저장 공간이 부족해 재시도 기록을 만들 수 없습니다. 상태를 변경하지 않았습니다.'; render(); return; }
   await executePending();
 }
-function originalDialog(source, title, download) {
-  openDialog(`<div class="original-header"><h2>${h(title)}</h2><p class="small muted">안전 보기 · 내장 스타일 유지 · 스크립트와 외부 리소스 차단</p><button class="text-button" id="download-original">원본 HTML 내려받기 ↓</button></div><iframe id="original-frame" title="회의록 안전 보기" sandbox="" referrerpolicy="no-referrer"></iframe>`, true);
-  $('#original-frame').srcdoc = safeOriginalDocument(source);
-  $('#download-original').addEventListener('click', download);
-}
 function downloadBytes(bytes, filename) {
   const url = URL.createObjectURL(new Blob([bytes], { type: 'text/html' }));
   const a = document.createElement('a'); a.href = url; a.download = filename || 'meeting.html'; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
-}
-async function openOriginal() {
-  const m = meetings.find(m => m.id === selected), activeStore = store;
-  if (!m) return;
-  const entry = await originals.load(activeStore, m);
-  if (activeStore !== store || selected !== m.id) return;
-  originalDialog(entry.source, m.title, () => downloadBytes(entry.bytes, m.filename));
 }
 function actionManagementContent() {
   const m = meetings.find(m => m.id === selected);
@@ -263,8 +238,8 @@ function actionManagementContent() {
   return `<div class="eyebrow">ACTION ITEMS</div><h2>액션 관리</h2><p class="small muted">${h(m.title)}</p><div class="action-save-status" role="status">${busy ? '저장 중…' : pending ? '저장 미완료 · 재시도가 필요합니다.' : h(message)}</div>${pending && !busy ? '<button data-command="retry">저장 재시도</button>' : ''}${m.actions.map(item => `<article class="detail-item"><p class="item-title">${h(item.text)}</p><div class="action-meta"><span class="${isOverdue(item) ? 'overdue' : ''}">${h(item.owner || '담당자 미지정')} · ${h(item.due || '기한 미지정')}</span><select data-status="${item.id}" data-mid="${m.id}" aria-label="${h(item.text)} 상태" ${busy || pending ? 'disabled' : ''}>${statusOptions(item.status)}</select></div></article>`).join('')}`;
 }
 function openActions() { openDialog(`<div id="actions-management" class="dialog-content">${actionManagementContent()}</div>`); }
-function rememberPosition() { positions.set(route, { pane: $('.list-pane')?.scrollTop || 0, window: window.scrollY }); }
-function restorePosition() { const p = positions.get(route); if (p) requestAnimationFrame(() => { $('.list-pane').scrollTop = p.pane; window.scrollTo(0, p.window); }); }
+function rememberPosition() { listPosition = { pane: $('.list-pane')?.scrollTop || 0, window: window.scrollY }; }
+function restorePosition() { const p = listPosition; requestAnimationFrame(() => { $('.list-pane').scrollTop = p.pane; window.scrollTo(0, p.window); }); }
 async function command(name) {
   if (name === 'login') {
     const configured = $('#setup-client-id')?.value.trim();
@@ -276,7 +251,7 @@ async function command(name) {
   if (name === 'guide') guide();
   if (name === 'connect') connectDialog();
   if (name === 'close') closeDialog();
-  if (name === 'import' && !pending && !busy) $('#html-file').click();
+  if (name === 'import' && !pending && !busy) { rememberPosition(); $('#html-file').click(); }
   if (name === 'refresh') await refresh();
   if (name === 'retry') await executePending();
   if (name === 'discard' && !busy) {
@@ -284,7 +259,6 @@ async function command(name) {
     savePending(null); error = ''; message = '보류 기록을 취소했습니다.'; await refresh();
   }
   if (name === 'demo' && !busy) await command('logout');
-  if (name === 'original') await openOriginal();
   if (name === 'actions') openActions();
   if (name === 'retry-original') {
     const m = meetings.find(m => m.id === selected);
@@ -294,7 +268,8 @@ async function command(name) {
     const m = meetings.find(m => m.id === selected), activeStore = store;
     if (m) { const entry = await originals.load(activeStore, m); if (activeStore === store) downloadBytes(entry.bytes, m.filename); }
   }
-  if (name === 'back') { selected = ''; evidence = ''; render(); restorePosition(); }
+  if (name === 'clear-search') { query = ''; customer = ''; render(false); }
+  if (name === 'back') { selected = ''; render(); restorePosition(); }
   if (name === 'preview-import') {
     collectDraft();
     const preview = document.createElement('dialog'); preview.className = 'wide-dialog preview-dialog';
@@ -305,13 +280,11 @@ async function command(name) {
 }
 document.addEventListener('click', async event => {
   try {
-    const navButton = event.target.closest('[data-nav]');
-    if (navButton) { rememberPosition(); route = navButton.dataset.nav; selected = ''; evidence = ''; render(false); restorePosition(); }
     const meetingButton = event.target.closest('[data-meeting]');
     if (meetingButton) {
-      rememberPosition(); selected = meetingButton.dataset.meeting; evidence = meetingButton.dataset.evidence || ''; render();
+      rememberPosition(); selected = meetingButton.dataset.meeting; render();
       $('.detail-pane').scrollTop = 0;
-      if (matchMedia('(max-width: 800px)').matches) window.scrollTo(0, 0);
+      window.scrollTo(0, 0);
     }
     const cmd = event.target.closest('[data-command]'); if (cmd && !cmd.disabled) await command(cmd.dataset.command);
     const add = event.target.closest('[data-add]');
@@ -329,7 +302,7 @@ document.addEventListener('change', async event => {
       if (connecting) await connecting;
       await selectFile(file);
     }
-    if (event.target.id === 'customer-filter') { customer = event.target.value; selected = ''; evidence = ''; render(false); }
+    if (event.target.id === 'customer-filter') { customer = event.target.value; selected = ''; render(false); }
     if (event.target.dataset.status) await changeStatus(event.target.dataset.mid, event.target.dataset.status, event.target.value);
   } catch (e) { error = e.message; render(); }
 });

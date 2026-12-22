@@ -236,3 +236,23 @@ iframe { width: 100%; height: 60dvh; display: block; border: 0; border-top: 1px 
 }
 @media (prefers-reduced-motion:reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
 @media (max-width:800px) { .document-heading { padding: 18px; } .document-tools { gap: 8px; } .document-tools .text-button { font-size: 11px; } .detail-topbar > span { display: none; } iframe.meeting-content-frame { height: max(520px, calc(100dvh - 280px)); } }
+
+/* One searchable list, followed by a viewport-filling document reader. */
+.shell { display: block; }
+.workspace { width: 100%; max-width: 960px; margin: 0 auto; padding: 0 24px 24px; }
+.workspace-top { padding: 16px 0 10px; }
+.panes { display: block; max-width: none; margin: 0; }
+.list-pane { max-height: none; overflow: visible; padding: 20px 0 0; }
+.detail-pane { display: none; }
+.back-button { display: inline-flex; align-items: center; min-height: 44px; }
+.workspace.has-detail { position: fixed; inset: 0; z-index: 4; display: flex; flex-direction: column; width: auto; max-width: none; margin: 0; padding: 0; background: var(--bg); }
+.has-detail .workspace-top { flex-shrink: 0; padding: 6px 20px 0; }
+.has-detail .mode-note, .has-detail .list-pane { display: none; }
+.has-detail .panes { display: flex; flex: 1; min-height: 0; }
+.has-detail .detail-pane { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; max-height: none; overflow: hidden; border: 0; }
+.has-detail .document-body { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 0; }
+.has-detail .document-heading, .has-detail .detail-topbar { flex-shrink: 0; }
+.has-detail iframe.meeting-content-frame { flex: 1; min-height: 0; height: 100%; }
+body:has(.workspace.has-detail) { overflow: hidden; }
+.save-feedback { bottom: max(18px, env(safe-area-inset-bottom)); }
+@media (max-width:800px) { .workspace { padding: 0 18px 18px; } .has-detail .workspace-top { padding: 6px 18px 0; } .document-heading { padding: 12px 18px; } .document-heading h2 { font-size: 18px; } .save-feedback { bottom: max(16px, env(safe-area-inset-bottom)); } }

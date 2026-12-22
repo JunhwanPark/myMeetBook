@@ -36,21 +36,18 @@ test('import review, deduplication, status persistence, source and Chinese searc
   await page.getByRole('button', { name: '닫기', exact: true }).click();
   await page.reload();
   await expect(page.locator('.sync-line')).toContainText('이 브라우저에 저장됨');
-  await page.locator('[data-nav="search"]').click();
   await page.locator('#search-input').fill('纹波');
   await expect(page.locator('.meeting-card')).toHaveCount(1);
   await page.locator('.meeting-card').click();
   await page.getByRole('button', { name: '액션 관리', exact: true }).click();
   await expect(page.locator('#actions-management [data-status="action-1"]')).toHaveValue('완료');
   await page.getByRole('button', { name: '닫기', exact: true }).click();
-  await page.getByRole('button', { name: '크게 보기' }).click();
-  const frame = page.frameLocator('#original-frame');
+  const frame = page.frameLocator('#meeting-content-frame');
   await expect(frame.locator('h1')).toHaveText('전원 모듈 평가 미팅 (가상)');
   const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: '원본 HTML 내려받기' }).click();
+  await page.getByRole('button', { name: 'HTML 내려받기', exact: false }).click();
   const download = await downloadPromise;
   expect(fs.readFileSync(await download.path())).toEqual(fs.readFileSync(sample));
-  await page.getByRole('button', { name: '닫기', exact: true }).click();
   await page.locator('#html-file').setInputFiles(sample);
   await expect(page.locator('.sync-line')).toContainText('이미 등록');
   const count = await page.evaluate(() => JSON.parse(localStorage.getItem('mymeetbook.demo.v1')).meetings.length);
@@ -81,17 +78,23 @@ test('malicious HTML cannot execute scripts, submit, navigate or load remote res
   expect(await page.evaluate(() => window.pwned)).toBeUndefined();
   expect(requests).toEqual([]);
 });
-test('customer context opens evidence and preserves filter on return; no horizontal overflow', async ({ page }, testInfo) => {
+test('the single list searches and filters meetings, then restores both after fullscreen reading', async ({ page }, testInfo) => {
   await ready(page); await importLegacy(page);
-  await page.locator('[data-nav="customers"]').click();
+  await page.getByRole('button', { name: '← 목록' }).click();
   await page.locator('#customer-filter').selectOption('샘플 고객 B (가상)');
-  await page.locator('.evidence-card').first().click();
+  await page.locator('#search-input').fill('纹波');
+  await expect(page.locator('.meeting-card')).toHaveCount(1);
+  await expect(page.locator('.navigation,.sidebar')).toHaveCount(0);
+  await page.locator('.meeting-card').click();
   await expect(page.frameLocator('#meeting-content-frame').locator('body')).toContainText('최종 허용 리플');
-  if (testInfo.project.name === 'mobile') {
-    await page.getByRole('button', { name: '← 목록' }).click();
-    await expect(page.locator('#customer-filter')).toHaveValue('샘플 고객 B (가상)');
-    await expect(page.locator('.list-pane')).toBeVisible();
-  } else { await expect(page.locator('.list-pane')).toBeVisible(); await expect(page.locator('.detail-pane')).toBeVisible(); }
+  await expect(page.locator('.list-pane')).toBeHidden();
+  const bounds = await page.locator('.workspace').boundingBox();
+  expect(bounds.x).toBe(0); expect(bounds.width).toBe(page.viewportSize().width);
+  await page.screenshot({ path: `test-results/${testInfo.project.name}-reader.png`, fullPage: true });
+  await page.getByRole('button', { name: '← 목록' }).click();
+  await expect(page.locator('#customer-filter')).toHaveValue('샘플 고객 B (가상)');
+  await expect(page.locator('#search-input')).toHaveValue('纹波');
+  await expect(page.locator('.list-pane')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: `test-results/${testInfo.project.name}-customer.png`, fullPage: true });
 });
@@ -130,8 +133,7 @@ test('structured JSON fields are editable before import and empty statuses are p
   await expect(page.locator('#actions-management [data-status="action-1"]')).toHaveValue('');
 });
 
-test('mobile list restores the previous scroll position after opening a meeting', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== 'mobile', 'Mobile navigation requirement');
+test('the meeting list restores search, filter and scroll after fullscreen reading', async ({ page }) => {
   await ready(page);
   await page.evaluate(() => {
     const d = JSON.parse(localStorage.getItem('mymeetbook.demo.v1'));
@@ -142,6 +144,7 @@ test('mobile list restores the previous scroll position after opening a meeting'
   await page.reload();
   await expect(page.locator('.sync-line')).toContainText('이 브라우저에 저장됨');
   await page.locator('#customer-filter').selectOption('샘플 고객 A (가상)');
+  await page.locator('#search-input').fill('UART');
   await page.evaluate(() => window.scrollTo(0, 650));
   const before = await page.evaluate(() => window.scrollY);
   expect(before).toBeGreaterThan(500);
@@ -149,6 +152,7 @@ test('mobile list restores the previous scroll position after opening a meeting'
   await expect(page.locator('.detail-pane')).toBeVisible();
   await page.getByRole('button', { name: '← 목록' }).click();
   await expect(page.locator('#customer-filter')).toHaveValue('샘플 고객 A (가상)');
+  await expect(page.locator('#search-input')).toHaveValue('UART');
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before);
 });
 

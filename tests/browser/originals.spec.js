@@ -36,9 +36,6 @@ test('unstructured full HTML opens directly, retries failures and survives refre
   expect(await frame.locator('body').evaluate(() => window.scrollY)).toBeGreaterThan(100);
   expect(drive.originalReads).toHaveLength(2);
   await page.screenshot({ path: `test-results/${testInfo.project.name}-full-html.png`, fullPage: true });
-  await page.getByRole('button', { name: '크게 보기' }).click();
-  await expect(page.frameLocator('#original-frame').locator('h1')).toHaveText('요약 없는 가상 회의록');
-  await page.getByRole('button', { name: '닫기', exact: true }).click();
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'HTML 내려받기', exact: false }).click();
   expect(fs.readFileSync(await (await downloadPromise).path())).toEqual(Buffer.from(source));
@@ -56,8 +53,7 @@ test('a slow previous meeting cannot replace the newly selected document', async
   await expect(page.locator('.sync-line')).toContainText('자동 연결 완료');
   await page.locator('[data-meeting="one"]').click();
   await expect.poll(() => Boolean(release)).toBe(true);
-  // Use the main menu on mobile to return to the list while the old read is pending.
-  await page.locator('[data-nav="home"]').click();
+  await page.getByRole('button', { name: '← 목록' }).click();
   await page.locator('[data-meeting="two"]').click();
   await expect(page.frameLocator('#meeting-content-frame').locator('h1')).toHaveText('두 번째 본문');
   const response = page.waitForResponse(r => r.url().includes('/source-one?alt=media'));

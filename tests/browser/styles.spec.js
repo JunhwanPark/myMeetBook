@@ -21,13 +21,12 @@ test('embedded styles, inline styles, selectors and responsive layout survive pr
   await expect(page.locator('.sync-line')).toContainText('저장 완료');
   await expect(page.frameLocator('#meeting-content-frame').locator('#meeting-title')).toHaveCSS('color', 'rgb(23, 50, 77)');
   await expect(page.frameLocator('#meeting-content-frame').locator('.callout')).toHaveCSS('font-weight', '600');
-  await page.getByRole('button', { name: '크게 보기' }).click();
-  const original = page.frameLocator('#original-frame');
+  const original = page.frameLocator('#meeting-content-frame');
   await expect(original.locator('#meeting-title')).toHaveCSS('color', 'rgb(23, 50, 77)');
   await expect(original.locator('.callout')).toHaveCSS('font-weight', '600');
   await page.screenshot({ path: `test-results/${testInfo.project.name}-styled-original.png`, fullPage: true });
   const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: '원본 HTML 내려받기' }).click();
+  await page.getByRole('button', { name: 'HTML 내려받기', exact: false }).click();
   expect(fs.readFileSync(await (await downloadPromise).path())).toEqual(source);
 });
 
