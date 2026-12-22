@@ -43,6 +43,9 @@ test('mock Drive: phone import, failed save retry, PC completion, return refresh
     await expect(page.locator('.sync-line')).toContainText('이미 등록');
     expect([...drive.files.values()].filter(f => f.appProperties.mymeetbook === 'meeting-v1')).toHaveLength(1);
     await page.screenshot({ path: `test-results/${testInfo.project.name}-drive.png`, fullPage: true });
+    await page.goBack();
+    await expect(page.locator('.list-pane')).toBeVisible();
+    await expect(page.locator('.login-screen')).toHaveCount(0);
   } finally { await pcContext.close(); }
 });
 

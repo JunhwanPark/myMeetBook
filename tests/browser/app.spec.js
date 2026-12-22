@@ -36,6 +36,9 @@ test('import review, deduplication, status persistence, source and Chinese searc
   await page.getByRole('button', { name: '닫기', exact: true }).click();
   await page.reload();
   await expect(page.locator('.sync-line')).toContainText('이 브라우저에 저장됨');
+  await expect(page.frameLocator('#meeting-content-frame').locator('h1')).toHaveText('전원 모듈 평가 미팅 (가상)');
+  await page.goBack();
+  await expect(page.locator('.list-pane')).toBeVisible();
   await page.locator('#search-input').fill('纹波');
   await expect(page.locator('.meeting-card')).toHaveCount(1);
   await page.locator('.meeting-card').click();
@@ -133,7 +136,7 @@ test('structured JSON fields are editable before import and empty statuses are p
   await expect(page.locator('#actions-management [data-status="action-1"]')).toHaveValue('');
 });
 
-test('the meeting list restores search, filter and scroll after fullscreen reading', async ({ page }) => {
+test('system Back and Forward restore the meeting list without leaving the app', async ({ page }) => {
   await ready(page);
   await page.evaluate(() => {
     const d = JSON.parse(localStorage.getItem('mymeetbook.demo.v1'));
@@ -150,9 +153,17 @@ test('the meeting list restores search, filter and scroll after fullscreen readi
   expect(before).toBeGreaterThan(500);
   await page.locator('.meeting-card').first().evaluate(node => node.click());
   await expect(page.locator('.detail-pane')).toBeVisible();
-  await page.getByRole('button', { name: '← 목록' }).click();
+  const appURL = page.url();
+  await page.goBack();
+  expect(page.url()).toBe(appURL);
+  await expect(page.locator('.list-pane')).toBeVisible();
   await expect(page.locator('#customer-filter')).toHaveValue('샘플 고객 A (가상)');
   await expect(page.locator('#search-input')).toHaveValue('UART');
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before);
+  await page.goForward();
+  await expect(page.frameLocator('#meeting-content-frame').locator('h1')).toHaveText('온도 센서 적용 검토');
+  await page.getByRole('button', { name: '← 목록' }).click();
+  await expect(page.locator('.list-pane')).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before);
 });
 

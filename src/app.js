@@ -14,6 +14,11 @@ let store = demoMode ? new DemoStore() : null, meetings = [], customer = '', que
 let busy = false, loading = false, pending = null, message = '', error = '', lastSync = '', duplicates = 0, draft = null;
 let authState = demoMode ? 'demo' : 'restoring', connecting = null;
 let listPosition = { pane: 0, window: 0 };
+const HISTORY_KEY = 'myMeetBook';
+let returningToList = false;
+// The initial list replaces the current entry; it never traps Back on the list.
+if (!history.state?.[HISTORY_KEY]) history.replaceState({ ...history.state, [HISTORY_KEY]: { view: 'list' } }, '');
+history.scrollRestoration = 'manual';
 const originals = new OriginalDocuments(safeOriginalDocument);
 try { pending = JSON.parse(localStorage.getItem(PENDING) || 'null'); } catch { error = '보류 중인 저장 기록을 읽지 못했습니다. 브라우저 저장소를 확인해 주세요.'; }
 function savePending(value) {
@@ -104,7 +109,7 @@ async function connectGoogle({ automatic = false, selectAccount = false, force =
       rememberSession(next.auth, id, next.account);
       lastSync = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
       message = automatic ? 'Google Drive 자동 연결 완료' : 'Google Drive 연결 완료';
-      closeDialog(); render();
+      closeDialog(); restoreHistoryView();
     } catch (e) { authState = 'required'; error = e.message; render(); }
   })();
   try { await connecting; } finally { connecting = null; }
@@ -193,7 +198,7 @@ async function selectFile(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const original = decodeHTML(bytes);
   const id = await hashBytes(bytes);
-  if (meetings.some(m => m.id === id)) { message = '같은 파일이 이미 등록되어 있습니다. 기존 회의를 열었습니다.'; rememberPosition(); selected = id; render(); return; }
+  if (meetings.some(m => m.id === id)) { message = '같은 파일이 이미 등록되어 있습니다. 기존 회의를 열었습니다.'; openMeeting(id); return; }
   let binary = '';
   for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
   draft = { ...parseHTML(original, file.name), id, filename: file.name, original, originalBase64: btoa(binary) };
@@ -209,13 +214,16 @@ async function executePending() {
     // Clear only after the remote write is acknowledged (or the matching ID is verified).
     savePending(null);
     message = result?.duplicate ? '같은 HTML이 이미 등록되어 있습니다. 중복 저장하지 않았습니다.' : store.mode === 'demo' ? '이 브라우저에 저장 완료' : 'Drive에 저장 완료';
-    if (operation.kind === 'import') selected = operation.meeting.id;
   } catch (e) { error = e.message; message = '저장 미완료 · 보류 기록은 이 브라우저에 유지됩니다.'; if (e.code === 'AUTH_REQUIRED') lockSession(); }
   finally { busy = false; render(); }
   if (!pending) {
     const successMessage = message;
     await refresh();
-    if (!error) { message = successMessage; render(); }
+    if (!error) {
+      message = successMessage;
+      if (operation.kind === 'import') openMeeting(operation.meeting.id);
+      else render();
+    }
   }
 }
 async function changeStatus(meetingId, actionId, status) {
@@ -240,6 +248,43 @@ function actionManagementContent() {
 function openActions() { openDialog(`<div id="actions-management" class="dialog-content">${actionManagementContent()}</div>`); }
 function rememberPosition() { listPosition = { pane: $('.list-pane')?.scrollTop || 0, window: window.scrollY }; }
 function restorePosition() { const p = listPosition; requestAnimationFrame(() => { $('.list-pane').scrollTop = p.pane; window.scrollTo(0, p.window); }); }
+function historySnapshot(view, id = '') {
+  return { view, id, identity: store?.identity || store?.mode || '', customer, query, position: { ...listPosition } };
+}
+function openMeeting(id) {
+  if (!meetings.some(m => m.id === id)) return;
+  if (!selected) {
+    rememberPosition();
+    history.replaceState({ ...history.state, [HISTORY_KEY]: historySnapshot('list') }, '');
+    history.pushState({ ...history.state, [HISTORY_KEY]: historySnapshot('reader', id) }, '');
+  } else if (selected !== id) {
+    history.replaceState({ ...history.state, [HISTORY_KEY]: historySnapshot('reader', id) }, '');
+  }
+  selected = id; render();
+  $('.detail-pane').scrollTop = 0; window.scrollTo(0, 0);
+}
+function restoreHistoryView() {
+  returningToList = false;
+  if (!['connected', 'demo'].includes(authState)) { render(); return; }
+  const state = history.state?.[HISTORY_KEY];
+  const sameAccount = state?.identity === (store?.identity || store?.mode || '');
+  if (sameAccount) {
+    customer = typeof state.customer === 'string' ? state.customer : '';
+    query = typeof state.query === 'string' ? state.query : '';
+    listPosition = { pane: Number(state.position?.pane) || 0, window: Number(state.position?.window) || 0 };
+  }
+  selected = sameAccount && state.view === 'reader' && meetings.some(m => m.id === state.id) ? state.id : '';
+  if (!selected && state?.view === 'reader') history.replaceState({ ...history.state, [HISTORY_KEY]: historySnapshot('list') }, '');
+  render();
+  if (selected) window.scrollTo(0, 0);
+  else if (sameAccount) restorePosition();
+}
+function returnToList() {
+  if (returningToList) return;
+  if (history.state?.[HISTORY_KEY]?.view === 'reader') { returningToList = true; history.back(); }
+  else { selected = ''; render(); restorePosition(); }
+}
+window.addEventListener('popstate', () => { closeDialog(); restoreHistoryView(); });
 async function command(name) {
   if (name === 'login') {
     const configured = $('#setup-client-id')?.value.trim();
@@ -247,7 +292,7 @@ async function command(name) {
     await connectGoogle();
   }
   if (name === 'switch-account') { closeDialog(); await connectGoogle({ selectAccount: true, force: true }); }
-  if (name === 'logout') { signOut(); store = null; meetings = []; selected = ''; customer = ''; query = ''; error = ''; message = ''; authState = 'required'; closeDialog(); render(); }
+  if (name === 'logout') { signOut(); store = null; meetings = []; selected = ''; customer = ''; query = ''; error = ''; message = ''; authState = 'required'; history.replaceState({ ...history.state, [HISTORY_KEY]: { view: 'list' } }, ''); closeDialog(); render(); }
   if (name === 'guide') guide();
   if (name === 'connect') connectDialog();
   if (name === 'close') closeDialog();
@@ -269,7 +314,7 @@ async function command(name) {
     if (m) { const entry = await originals.load(activeStore, m); if (activeStore === store) downloadBytes(entry.bytes, m.filename); }
   }
   if (name === 'clear-search') { query = ''; customer = ''; render(false); }
-  if (name === 'back') { selected = ''; render(); restorePosition(); }
+  if (name === 'back') returnToList();
   if (name === 'preview-import') {
     collectDraft();
     const preview = document.createElement('dialog'); preview.className = 'wide-dialog preview-dialog';
@@ -281,11 +326,7 @@ async function command(name) {
 document.addEventListener('click', async event => {
   try {
     const meetingButton = event.target.closest('[data-meeting]');
-    if (meetingButton) {
-      rememberPosition(); selected = meetingButton.dataset.meeting; render();
-      $('.detail-pane').scrollTop = 0;
-      window.scrollTo(0, 0);
-    }
+    if (meetingButton) openMeeting(meetingButton.dataset.meeting);
     const cmd = event.target.closest('[data-command]'); if (cmd && !cmd.disabled) await command(cmd.dataset.command);
     const add = event.target.closest('[data-add]');
     if (add && draft) { collectDraft(); draft.meeting[add.dataset.add].push({ text: '', evidence: '', chinese: '', timestamp: '', owner: '', due: '', status: '' }); importDialog(); }
@@ -336,6 +377,6 @@ window.addEventListener('offline', () => { if (store?.mode === 'drive') { error 
 window.addEventListener('beforeunload', event => { if (busy) { event.preventDefault(); event.returnValue = ''; } });
 render();
 if (demoMode) {
-  try { await store.seed(); await refresh(); } catch (e) { error = e.message; render(); }
+  try { await store.seed(); await refresh(); restoreHistoryView(); } catch (e) { error = e.message; render(); }
 } else if (explicitlySignedOut()) { authState = 'required'; render(); }
 else await connectGoogle({ automatic: true });
