@@ -11,9 +11,9 @@ async function ready(page) {
       { ...sample, id: 'a1', customer: '가상 고객 A', date: '2026-12-15', title: '가상 UART 첫 회의', searchText: 'UART' },
       { ...sample, id: 'a2', customer: '가상 고객 A', date: '2026-12-15', title: '가상 UART 후속 회의', searchText: 'UART' },
       { ...sample, id: 'b1', customer: '가상 고객 B', date: '2026-12-16', title: '가상 B 회의' },
-      { ...sample, id: 'j1', customer: '가상 고객 A', date: '2027-01-04', title: '가상 새해 회의' },
+      { ...sample, id: 'j1', customer: '가상 고객 B', date: '2027-01-04', title: '가상 새해 회의' },
       { ...sample, id: 'previous', customer: '가상 고객 A', date: '2026-11-30', title: '가상 지난달 회의' },
-      { ...sample, id: 'unknown', customer: '가상 고객 A', date: '', title: '날짜 미지정 가상 회의' }
+      { ...sample, id: 'unknown', customer: '가상 고객 C', date: '', title: '날짜 미지정 가상 회의' }
     ];
     data.originals.a1 = '<h1>가상 UART 첫 회의</h1>';
     data.originals.a2 = '<h1>가상 UART 후속 회의</h1>';
@@ -25,6 +25,7 @@ async function ready(page) {
 
 test('compact calendar marks only meeting dates and filters the chosen day', async ({ page }, testInfo) => {
   await ready(page);
+  await expect(page.locator('#customer-filter option')).toHaveText(['모든 고객', '가상 고객 B', '가상 고객 A', '가상 고객 C']);
   await expect(page.locator('.calendar-month h2')).toHaveText(['2026년 11월', '2026년 12월']);
   await expect(page.locator('.calendar-day.has-meetings')).toHaveCount(3);
   await expect(page.locator('[data-calendar-date="2026-12-14"]')).toBeDisabled();

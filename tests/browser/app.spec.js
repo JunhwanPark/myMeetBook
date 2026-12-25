@@ -160,8 +160,12 @@ test('system Back and Forward restore the meeting list without leaving the app',
   expect((await page.locator('.list-controls').boundingBox()).y).toBe(0);
   await expect(page.locator('#search-input')).toBeInViewport();
   await expect(page.locator('#customer-filter')).toBeInViewport();
+  await expect(page.getByRole('button', { name: '＋ HTML 가져오기', exact: true })).toBeInViewport();
+  const listBarHeight = (await page.locator('.list-controls').boundingBox()).height;
+  expect(listBarHeight).toBe(56);
   await page.locator('.meeting-card').first().evaluate(node => node.click());
   await expect(page.locator('.detail-pane')).toBeVisible();
+  expect((await page.locator('.compact-reader-bar').boundingBox()).height).toBe(listBarHeight);
   const appURL = page.url();
   await page.goBack();
   expect(page.url()).toBe(appURL);
@@ -193,6 +197,17 @@ test('home starts with controls and status toast expires without moving the list
   await page.clock.install();
   await expect(page.locator('.mode-note, .page-heading, .sync-line, .workspace-top')).toHaveCount(0);
   expect((await page.locator('.list-controls').boundingBox()).y).toBeLessThan(100);
+  expect((await page.locator('.app-header').boundingBox()).height).toBe(56);
+  expect((await page.locator('.list-controls').boundingBox()).height).toBe(56);
+  const row = await page.locator('.list-controls').boundingBox();
+  for (const selector of ['.import-button', '.search-box', '#customer-filter']) {
+    const bounds = await page.locator(selector).boundingBox();
+    expect(bounds.y).toBeGreaterThanOrEqual(row.y);
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(row.y + row.height);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(row.x + row.width);
+  }
+  expect((await page.locator('#search-input').boundingBox()).width).toBeGreaterThan(100);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   const before = await page.locator('.meeting-calendar').boundingBox();
   await page.clock.fastForward(4500);
   await expect(page.locator('#app-toast')).toHaveCount(0);

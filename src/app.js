@@ -34,8 +34,15 @@ function savePending(value) {
 function displayMeetings() { return meetings.filter(m => !customer || m.customer === customer); }
 function statusOptions(value) { return `<option value="" ${!value ? 'selected' : ''}>상태 미지정</option>${STATUSES.map(s => `<option ${s === value ? 'selected' : ''}>${s}</option>`).join('')}`; }
 function filter() {
-  const customers = [...new Set(meetings.map(m => m.customer).filter(Boolean))].sort();
-  return `<label class="filter-label">고객 <select id="customer-filter" aria-label="고객 필터"><option value="">모든 고객</option>${customers.map(c => `<option value="${h(c)}" ${customer === c ? 'selected' : ''}>${h(c)}</option>`).join('')}</select></label>`;
+  const latestDates = new Map();
+  for (const meeting of meetings) {
+    if (!meeting.customer) continue;
+    const date = validDate(meeting.date);
+    const latest = latestDates.get(meeting.customer) || '';
+    latestDates.set(meeting.customer, date > latest ? date : latest);
+  }
+  const customers = [...latestDates.keys()].sort((a, b) => latestDates.get(b).localeCompare(latestDates.get(a)) || a.localeCompare(b, 'ko'));
+  return `<label class="filter-label"><span class="filter-caption">고객</span><select id="customer-filter" aria-label="고객 필터"><option value="">모든 고객</option>${customers.map(c => `<option value="${h(c)}" ${customer === c ? 'selected' : ''}>${h(c)}</option>`).join('')}</select></label>`;
 }
 function empty(title, description) { return `<div class="empty"><span class="empty-icon" aria-hidden="true">▥</span><h3>${h(title)}</h3><p>${h(description)}</p></div>`; }
 function meetingCard(m) {
@@ -58,7 +65,7 @@ function home() {
   const matching = searchMeetings(displayMeetings(), query);
   const list = meetingDate ? matching.filter(m => m.date === meetingDate) : matching;
   const filtered = Boolean(query.trim() || customer || meetingDate);
-  return `<div class="list-controls"><div class="toolbar"><button class="primary" data-command="import" ${busy || pending ? 'disabled' : ''}>＋ HTML 가져오기</button>${filter()}</div><label class="search-box"><span aria-hidden="true">⌕</span><input id="search-input" type="search" value="${h(query)}" placeholder="고객, 제목, 기술 용어, 회의 내용 검색" aria-label="회의록 검색"></label></div>${calendarView(matching)}<section><div class="section-heading"><h2>${meetingDate ? `${meetingDate} 미팅` : filtered ? '검색 결과' : '미팅 목록'} <span class="count">${list.length}</span></h2><span>최근 날짜순</span></div><div class="meeting-list">${list.map(meetingCard).join('') || (filtered ? empty('검색 결과가 없습니다', '날짜·검색어·고객 필터를 변경해 보세요.') + '<button class="text-button" data-command="clear-search">검색 및 필터 초기화</button>' : empty('첫 회의록을 가져오세요', 'HTML 회의록을 가져와 고객별로 모아보세요.'))}</div></section>`;
+  return `<div class="list-controls"><button class="primary import-button" data-command="import" aria-label="＋ HTML 가져오기" title="HTML 가져오기" ${busy || pending ? 'disabled' : ''}><span aria-hidden="true">＋</span><span class="import-label" aria-hidden="true"> HTML 가져오기</span></button><label class="search-box"><span aria-hidden="true">⌕</span><input id="search-input" type="search" value="${h(query)}" placeholder="고객, 제목, 기술 용어, 회의 내용 검색" aria-label="회의록 검색"></label>${filter()}</div>${calendarView(matching)}<section><div class="section-heading"><h2>${meetingDate ? `${meetingDate} 미팅` : filtered ? '검색 결과' : '미팅 목록'} <span class="count">${list.length}</span></h2><span>최근 날짜순</span></div><div class="meeting-list">${list.map(meetingCard).join('') || (filtered ? empty('검색 결과가 없습니다', '날짜·검색어·고객 필터를 변경해 보세요.') + '<button class="text-button" data-command="clear-search">검색 및 필터 초기화</button>' : empty('첫 회의록을 가져오세요', 'HTML 회의록을 가져와 고객별로 모아보세요.'))}</div></section>`;
 }
 function detail() {
   const m = meetings.find(m => m.id === selected);
