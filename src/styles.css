@@ -268,3 +268,14 @@ body:has(.workspace.has-detail) { overflow: hidden; }
 @media (max-width:800px) { .reader-tool .tool-label { display: none; } .detail-topbar.compact-reader-bar { padding-left: 8px; padding-right: 8px; gap: 6px; } }
 .save-feedback { bottom: max(18px, env(safe-area-inset-bottom)); }
 @media (max-width:800px) { .workspace { padding: 0 18px 18px; } .has-detail .workspace-top { padding: 6px 18px 0; } .document-heading { padding: 12px 18px; } .document-heading h2 { font-size: 18px; } .save-feedback { bottom: max(16px, env(safe-area-inset-bottom)); } }
+
+.list-controls { position: sticky; top: 0; z-index: 2; background: var(--bg); margin-top: 18px; padding: max(10px, env(safe-area-inset-top)) 0 12px; border-bottom: 1px solid var(--border); }
+.list-controls .toolbar { margin-top: 0; }
+.list-controls .search-box { margin-top: 10px; }
+/* Reader notices must never change the document viewport, even on save errors. */
+.has-detail .workspace-top { display: none; }
+.toast-region { position: fixed; left: 16px; right: 16px; bottom: max(18px, env(safe-area-inset-bottom)); z-index: 30; display: flex; justify-content: center; pointer-events: none; }
+.toast { display: flex; align-items: center; gap: 12px; max-width: 520px; padding: 10px 12px 10px 16px; background: #293744; color: #e0edf8; border: 1px solid #57728a; border-radius: 8px; box-shadow: 0 6px 24px #0006; font-size: 12px; line-height: 1.6; pointer-events: auto; }
+.toast > span { min-width: 0; overflow-wrap: anywhere; }
+.toast button { flex-shrink: 0; min-width: 36px; min-height: 36px; }
+@media (max-width:800px) { .toast-region { left: 12px; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); } .toast { gap: 8px; font-size: 12px; } }

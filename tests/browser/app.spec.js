@@ -154,6 +154,10 @@ test('system Back and Forward restore the meeting list without leaving the app',
   await page.evaluate(() => window.scrollTo(0, 650));
   const before = await page.evaluate(() => window.scrollY);
   expect(before).toBeGreaterThan(500);
+  await expect(page.locator('.list-controls')).toHaveCSS('position', 'sticky');
+  expect((await page.locator('.list-controls').boundingBox()).y).toBe(0);
+  await expect(page.locator('#search-input')).toBeInViewport();
+  await expect(page.locator('#customer-filter')).toBeInViewport();
   await page.locator('.meeting-card').first().evaluate(node => node.click());
   await expect(page.locator('.detail-pane')).toBeVisible();
   const appURL = page.url();

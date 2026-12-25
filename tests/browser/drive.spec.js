@@ -24,10 +24,16 @@ test('mock Drive: phone import, failed save retry, PC completion, return refresh
     await pc.goto('http://127.0.0.1:5173/myMeetBook/');
     await expect(pc.locator('.sync-line')).toContainText('Google Drive 자동 연결 완료');
     await pc.locator('.meeting-card').click();
+    await expect(pc.frameLocator('#meeting-content-frame').locator('h1')).toHaveText('전원 모듈 평가 미팅 (가상)');
+    await pc.clock.install();
     await pc.getByRole('button', { name: '액션 관리', exact: true }).click();
     await pc.locator('#actions-management [data-status="action-1"]').selectOption('완료');
-    await expect(pc.locator('.pending-banner')).toBeVisible();
-    await expect(pc.locator('.save-feedback')).toBeVisible();
+    await expect(pc.locator('#actions-management')).toContainText('저장 미완료');
+    await expect(pc.locator('#app-toast')).toContainText('저장 미완료');
+    await expect(pc.locator('.workspace-top')).toBeHidden();
+    await pc.clock.fastForward(6500);
+    await expect(pc.locator('#app-toast')).toHaveCount(0);
+    expect(await pc.evaluate(() => JSON.parse(localStorage.getItem('mymeetbook.pending.v1')).kind)).toBe('status');
     await pc.locator('dialog').getByRole('button', { name: '저장 재시도' }).click();
     await expect(pc.locator('.sync-line')).toContainText('Drive에 저장 완료');
     expect([...drive.files.values()].filter(f => f.appProperties.mymeetbook === 'status-v1')).toHaveLength(1);

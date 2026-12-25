@@ -61,3 +61,30 @@ test('a slow previous meeting cannot replace the newly selected document', async
   await release(); await response;
   await expect(page.frameLocator('#meeting-content-frame').locator('h1')).toHaveText('두 번째 본문');
 });
+
+test('offline notices disappear as toasts without resizing or reloading the document', async ({ page, context }, testInfo) => {
+  const drive = fakeDrive();
+  seed(drive, 'offline', '가상 오프라인 검증', `<h1>이미 읽고 있는 회의록</h1>${'<p>오프라인에서도 보이는 저장된 본문</p>'.repeat(60)}`);
+  await drive.install(context); await page.goto('./');
+  await expect(page.locator('.sync-line')).toContainText('자동 연결 완료');
+  await page.locator('.meeting-card').click();
+  const frame = page.frameLocator('#meeting-content-frame');
+  await expect(frame.locator('h1')).toHaveText('이미 읽고 있는 회의록');
+  await frame.locator('body').evaluate(() => { window.readingMarker = true; window.scrollTo(0, 120); });
+  const before = await page.locator('#meeting-content-frame').boundingBox();
+  const reads = drive.originalReads.length;
+  await page.clock.install();
+  await context.setOffline(true);
+  await expect(page.locator('#app-toast')).toContainText('오프라인');
+  await expect(page.locator('.workspace-top')).toBeHidden();
+  expect(await page.locator('#meeting-content-frame').boundingBox()).toEqual(before);
+  await page.screenshot({ path: `test-results/${testInfo.project.name}-offline-toast.png`, fullPage: true });
+  await page.clock.fastForward(4500);
+  await expect(page.locator('#app-toast')).toHaveCount(0);
+  expect(await frame.locator('body').evaluate(() => window.readingMarker)).toBe(true);
+  expect(await frame.locator('body').evaluate(() => window.scrollY)).toBeGreaterThan(100);
+  expect(drive.originalReads).toHaveLength(reads);
+  await context.setOffline(false);
+  await expect(page.locator('.sync-line')).toContainText('Drive 변경 사항 확인됨');
+  expect(await page.locator('#meeting-content-frame').boundingBox()).toEqual(before);
+});
