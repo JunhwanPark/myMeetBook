@@ -272,6 +272,23 @@ body:has(.workspace.has-detail) { overflow: hidden; }
 .list-controls { position: sticky; top: 0; z-index: 2; background: var(--bg); margin-top: 18px; padding: max(10px, env(safe-area-inset-top)) 0 12px; border-bottom: 1px solid var(--border); }
 .list-controls .toolbar { margin-top: 0; }
 .list-controls .search-box { margin-top: 10px; }
+.meeting-calendar { position: relative; width: min(100%, 450px); margin: 10px auto 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.calendar-heading { position: absolute; inset: 3px 3px auto; display: flex; justify-content: space-between; pointer-events: none; }
+.calendar-heading button { width: 26px; height: 26px; padding: 0; font-size: 20px; line-height: 1; pointer-events: auto; }
+.calendar-months { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.calendar-month { min-width: 0; }
+.calendar-month h2 { text-align: center; font-family: var(--mono); font-size: 11px; line-height: 24px; letter-spacing: 0; }
+.calendar-weekdays, .calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0; text-align: center; }
+.calendar-weekdays { color: var(--muted); font-size: 9px; line-height: 18px; }
+.calendar-day, .calendar-blank { position: relative; min-width: 0; height: 24px; min-height: 24px; padding: 1px 0 4px; border: 0; border-radius: 3px; background: transparent; font-family: var(--mono); font-size: 10px; line-height: 19px; }
+.calendar-day:disabled { color: #737780; opacity: 1; cursor: default; }
+.calendar-day:disabled:hover { background: transparent; }
+.calendar-day.has-meetings { color: #9cdcfe; font-weight: 700; }
+.calendar-day.has-meetings::after { content: ''; position: absolute; left: calc(50% - 1.5px); bottom: 2px; width: 3px; height: 3px; border-radius: 50%; background: var(--accent); }
+.calendar-day.chosen { background: var(--button); color: #fff; }
+.calendar-day.chosen::after { background: #fff; }
+.calendar-reset { display: block; width: 100%; margin-top: 2px; padding: 2px 5px; font-size: 10px; line-height: 20px; }
+.meeting-calendar + section { margin-top: 16px; }
 /* Reader notices must never change the document viewport, even on save errors. */
 .has-detail .workspace-top { display: none; }
 .toast-region { position: fixed; left: 16px; right: 16px; bottom: max(18px, env(safe-area-inset-bottom)); z-index: 30; display: flex; justify-content: center; pointer-events: none; }

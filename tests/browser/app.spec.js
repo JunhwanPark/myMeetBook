@@ -69,7 +69,9 @@ test('malicious HTML cannot execute scripts, submit, navigate or load remote res
   await ready(page);
   const hostile = '<!doctype html><meta http-equiv="refresh" content="0;url=https://attacker.invalid/refresh"><base href="https://attacker.invalid"><style>@import "https://attacker.invalid/css";</style><h1 onclick="parent.pwned=1">가상 안전성 테스트</h1><script>parent.pwned=1;fetch("https://attacker.invalid/script")</script><img src="https://attacker.invalid/image" onerror="parent.pwned=1"><iframe src="https://attacker.invalid/frame"></iframe><svg><image href="https://attacker.invalid/svg"/></svg><form action="https://attacker.invalid/form"><button>submit</button></form><a href="javascript:parent.pwned=1">위험 링크</a><div style="background:url(https://attacker.invalid/bg)">문장</div><p>中文原文</p>';
   const requests = [];
-  page.on('request', r => { if (r.url().includes('attacker.invalid')) requests.push(r.url()); });
+  // Chromium can report CSP-blocked requests as request events. Routing runs
+  // only when a request gets past CSP, so assert that none reach the network.
+  await page.route('**://attacker.invalid/**', route => { requests.push(route.request().url()); return route.abort(); });
   await page.locator('#html-file').setInputFiles({ name: 'hostile.html', mimeType: 'text/html', buffer: Buffer.from(hostile) });
   await page.getByRole('button', { name: '원본 미리보기' }).click();
   await expect(page.locator('.preview-dialog')).toBeVisible();

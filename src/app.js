@@ -1,4 +1,4 @@
-import { STATUSES, escapeHTML as h, hashBytes, normalizeMeeting, searchMeetings, isOverdue } from './core.js';
+import { STATUSES, escapeHTML as h, hashBytes, normalizeMeeting, searchMeetings, isOverdue, localDate, validDate } from './core.js';
 import { parseHTML, safeOriginalDocument } from './importer.js';
 import { DemoStore } from './storage.js';
 import { DriveStore, authorize, decodeHTML } from './drive.js';
@@ -6,6 +6,7 @@ import { GOOGLE_CLIENT_ID } from '../config.js';
 import { readSession, rememberSession, clearSession, accountHint, explicitlySignedOut, signOut, validSession } from './auth.js';
 import { OriginalDocuments } from './originals.js';
 import { showToast, dismissToast } from './toast.js';
+import { validMonth, shiftMonth, monthDays, meetingDateCounts } from './calendar.js';
 
 const $ = s => document.querySelector(s);
 const app = $('#app'), modal = $('#modal-root');
@@ -15,6 +16,7 @@ let store = demoMode ? new DemoStore() : null, meetings = [], customer = '', que
 let busy = false, loading = false, pending = null, message = '', error = '', lastSync = '', duplicates = 0, draft = null;
 let authState = demoMode ? 'demo' : 'restoring', connecting = null;
 let listPosition = { pane: 0, window: 0 };
+let calendarMonth = localDate().slice(0, 7), meetingDate = '';
 const HISTORY_KEY = 'myMeetBook';
 let returningToList = false;
 let readerNotice = '';
@@ -39,10 +41,24 @@ function empty(title, description) { return `<div class="empty"><span class="emp
 function meetingCard(m) {
   return `<button class="meeting-card ${selected === m.id ? 'selected' : ''}" data-meeting="${m.id}"><div class="eyebrow">${h(m.customer || '고객 미지정')}<span>${h(m.date || '날짜 미지정')}</span></div><div class="meeting-card-heading"><h3>${h(m.title || '제목 없는 회의')}</h3><span aria-hidden="true">↗</span></div></button>`;
 }
+function calendarView(matching) {
+  const counts = meetingDateCounts(matching);
+  const months = [shiftMonth(calendarMonth, -1), calendarMonth].map(monthValue => {
+    const [year, month] = monthValue.split('-');
+    const cells = monthDays(monthValue).map(value => {
+      if (!value) return '<span class="calendar-blank" aria-hidden="true"></span>';
+      const count = counts.get(value.date) || 0, chosen = meetingDate === value.date;
+      return `<button type="button" class="calendar-day ${count ? 'has-meetings' : ''} ${chosen ? 'chosen' : ''}" data-calendar-date="${value.date}" aria-label="${value.date} 미팅 ${count}건" aria-pressed="${chosen}" ${!count && !chosen ? 'disabled' : ''}>${value.day}</button>`;
+    }).join('');
+    return `<div class="calendar-month"><h2>${year}년 ${Number(month)}월</h2><div class="calendar-weekdays" aria-hidden="true">${['일','월','화','수','목','금','토'].map(day => `<span>${day}</span>`).join('')}</div><div class="calendar-grid">${cells}</div></div>`;
+  }).join('');
+  return `<section class="meeting-calendar" aria-label="미팅 날짜 달력"><div class="calendar-heading"><button type="button" class="text-button" data-calendar-shift="-1" aria-label="이전 달">‹</button><button type="button" class="text-button" data-calendar-shift="1" aria-label="다음 달">›</button></div><div class="calendar-months">${months}</div>${meetingDate ? '<button type="button" class="text-button calendar-reset" data-command="all-dates">전체 날짜 보기</button>' : ''}</section>`;
+}
 function home() {
-  const list = searchMeetings(displayMeetings(), query);
-  const filtered = Boolean(query.trim() || customer);
-  return `<div class="page-heading"><div><div class="eyebrow">YOUR MEETING COMPANION</div><h1>최근 대화를 한눈에<span class="teal-dot">.</span></h1><p>회의를 선택하면 전체 화면으로 열립니다.</p></div></div><div class="list-controls"><div class="toolbar"><button class="primary" data-command="import" ${busy || pending ? 'disabled' : ''}>＋ HTML 가져오기</button>${filter()}</div><label class="search-box"><span aria-hidden="true">⌕</span><input id="search-input" type="search" value="${h(query)}" placeholder="고객, 제목, 기술 용어, 회의 내용 검색" aria-label="회의록 검색"></label></div><section><div class="section-heading"><h2>${filtered ? '검색 결과' : '미팅 목록'} <span class="count">${list.length}</span></h2><span>최근 날짜순</span></div><div class="meeting-list">${list.map(meetingCard).join('') || (filtered ? empty('검색 결과가 없습니다', '검색어나 고객 필터를 변경해 보세요.') + '<button class="text-button" data-command="clear-search">검색 및 필터 초기화</button>' : empty('첫 회의록을 가져오세요', 'HTML 회의록을 가져와 고객별로 모아보세요.'))}</div></section>`;
+  const matching = searchMeetings(displayMeetings(), query);
+  const list = meetingDate ? matching.filter(m => m.date === meetingDate) : matching;
+  const filtered = Boolean(query.trim() || customer || meetingDate);
+  return `<div class="page-heading"><div><div class="eyebrow">YOUR MEETING COMPANION</div><h1>최근 대화를 한눈에<span class="teal-dot">.</span></h1><p>회의를 선택하면 전체 화면으로 열립니다.</p></div></div><div class="list-controls"><div class="toolbar"><button class="primary" data-command="import" ${busy || pending ? 'disabled' : ''}>＋ HTML 가져오기</button>${filter()}</div><label class="search-box"><span aria-hidden="true">⌕</span><input id="search-input" type="search" value="${h(query)}" placeholder="고객, 제목, 기술 용어, 회의 내용 검색" aria-label="회의록 검색"></label></div>${calendarView(matching)}<section><div class="section-heading"><h2>${meetingDate ? `${meetingDate} 미팅` : filtered ? '검색 결과' : '미팅 목록'} <span class="count">${list.length}</span></h2><span>최근 날짜순</span></div><div class="meeting-list">${list.map(meetingCard).join('') || (filtered ? empty('검색 결과가 없습니다', '날짜·검색어·고객 필터를 변경해 보세요.') + '<button class="text-button" data-command="clear-search">검색 및 필터 초기화</button>' : empty('첫 회의록을 가져오세요', 'HTML 회의록을 가져와 고객별로 모아보세요.'))}</div></section>`;
 }
 function detail() {
   const m = meetings.find(m => m.id === selected);
@@ -109,7 +125,7 @@ async function connectGoogle({ automatic = false, selectAccount = false, force =
         try { await next.init(); result = await next.load(); break; }
         catch (e) { if (cached && e.code === 'AUTH_REQUIRED') { clearSession(); cached = null; } else throw e; }
       }
-      if (store?.identity !== next.identity) { selected = ''; customer = ''; query = ''; }
+      if (store?.identity !== next.identity) { selected = ''; customer = ''; query = ''; meetingDate = ''; calendarMonth = localDate().slice(0, 7); }
       store = next; meetings = result.meetings; duplicates = result.duplicates; authState = 'connected';
       rememberSession(next.auth, id, next.account);
       lastSync = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
@@ -258,7 +274,7 @@ function openActions() { openDialog(`<div id="actions-management" class="dialog-
 function rememberPosition() { listPosition = { pane: $('.list-pane')?.scrollTop || 0, window: window.scrollY }; }
 function restorePosition() { const p = listPosition; requestAnimationFrame(() => { $('.list-pane').scrollTop = p.pane; window.scrollTo(0, p.window); }); }
 function historySnapshot(view, id = '') {
-  return { view, id, identity: store?.identity || store?.mode || '', customer, query, position: { ...listPosition } };
+  return { view, id, identity: store?.identity || store?.mode || '', customer, query, meetingDate, calendarMonth, position: { ...listPosition } };
 }
 function openMeeting(id) {
   if (!meetings.some(m => m.id === id)) return;
@@ -280,6 +296,8 @@ function restoreHistoryView() {
   if (sameAccount) {
     customer = typeof state.customer === 'string' ? state.customer : '';
     query = typeof state.query === 'string' ? state.query : '';
+    meetingDate = validDate(state.meetingDate);
+    calendarMonth = validMonth(state.calendarMonth) ? state.calendarMonth : localDate().slice(0, 7);
     listPosition = { pane: Number(state.position?.pane) || 0, window: Number(state.position?.window) || 0 };
   }
   selected = sameAccount && state.view === 'reader' && meetings.some(m => m.id === state.id) ? state.id : '';
@@ -301,7 +319,7 @@ async function command(name) {
     await connectGoogle();
   }
   if (name === 'switch-account') { closeDialog(); await connectGoogle({ selectAccount: true, force: true }); }
-  if (name === 'logout') { signOut(); store = null; meetings = []; selected = ''; customer = ''; query = ''; error = ''; message = ''; authState = 'required'; history.replaceState({ ...history.state, [HISTORY_KEY]: { view: 'list' } }, ''); closeDialog(); render(); }
+  if (name === 'logout') { signOut(); store = null; meetings = []; selected = ''; customer = ''; query = ''; meetingDate = ''; calendarMonth = localDate().slice(0, 7); error = ''; message = ''; authState = 'required'; history.replaceState({ ...history.state, [HISTORY_KEY]: { view: 'list' } }, ''); closeDialog(); render(); }
   if (name === 'guide') guide();
   if (name === 'connect') connectDialog();
   if (name === 'close') closeDialog();
@@ -322,7 +340,8 @@ async function command(name) {
     const m = meetings.find(m => m.id === selected), activeStore = store;
     if (m) { const entry = await originals.load(activeStore, m); if (activeStore === store) downloadBytes(entry.bytes, m.filename); }
   }
-  if (name === 'clear-search') { query = ''; customer = ''; render(false); }
+  if (name === 'clear-search') { query = ''; customer = ''; meetingDate = ''; calendarMonth = localDate().slice(0, 7); render(false); }
+  if (name === 'all-dates') { meetingDate = ''; render(false); }
   if (name === 'back') returnToList();
   if (name === 'preview-import') {
     collectDraft();
@@ -334,6 +353,10 @@ async function command(name) {
 }
 document.addEventListener('click', async event => {
   try {
+    const day = event.target.closest('[data-calendar-date]');
+    if (day && !day.disabled && validDate(day.dataset.calendarDate)) { meetingDate = meetingDate === day.dataset.calendarDate ? '' : day.dataset.calendarDate; render(false); }
+    const month = event.target.closest('[data-calendar-shift]');
+    if (month) { calendarMonth = shiftMonth(calendarMonth, Number(month.dataset.calendarShift)); meetingDate = ''; render(false); }
     const meetingButton = event.target.closest('[data-meeting]');
     if (meetingButton) openMeeting(meetingButton.dataset.meeting);
     const cmd = event.target.closest('[data-command]'); if (cmd && !cmd.disabled) await command(cmd.dataset.command);
