@@ -5,7 +5,7 @@ import path from 'node:path';
 test('embedded styles, inline styles, selectors and responsive layout survive preview and saved original', async ({ page }, testInfo) => {
   const source = fs.readFileSync(path.resolve('examples/styled-meeting.html'));
   await page.goto('./?demo=1');
-  await expect(page.locator('.sync-line')).toContainText('이 브라우저에 저장됨');
+  await expect(page.locator('#app-toast')).toContainText('이 브라우저에 저장됨');
   await page.locator('#html-file').setInputFiles({ name: 'styled-meeting.html', mimeType: 'text/html', buffer: source });
   await page.getByRole('button', { name: '원본 미리보기' }).click();
   const preview = page.frameLocator('.preview-dialog iframe');
@@ -18,7 +18,7 @@ test('embedded styles, inline styles, selectors and responsive layout survive pr
   await expect(preview.locator('#meeting-title')).toHaveCSS('font-size', testInfo.project.name === 'mobile' ? '23px' : '28px');
   await page.getByRole('button', { name: '← 가져오기 확인으로' }).click();
   await page.getByRole('button', { name: '이 브라우저에 저장', exact: true }).click();
-  await expect(page.locator('.sync-line')).toContainText('저장 완료');
+  await expect(page.locator('#app-toast')).toContainText('저장 완료');
   await expect(page.frameLocator('#meeting-content-frame').locator('#meeting-title')).toHaveCSS('color', 'rgb(23, 50, 77)');
   await expect(page.frameLocator('#meeting-content-frame').locator('.callout')).toHaveCSS('font-weight', '600');
   const original = page.frameLocator('#meeting-content-frame');
@@ -32,7 +32,7 @@ test('embedded styles, inline styles, selectors and responsive layout survive pr
 
 test('CSS renders but external CSS, fonts, URLs and script execution remain blocked', async ({ page }) => {
   await page.goto('./?demo=1');
-  await expect(page.locator('.sync-line')).toContainText('이 브라우저에 저장됨');
+  await expect(page.locator('#app-toast')).toContainText('이 브라우저에 저장됨');
   const attempts = [];
   await page.route('**/*style-attack*', route => { attempts.push(route.request().url()); return route.abort(); });
   const source = `<!doctype html><html><head>
@@ -72,7 +72,7 @@ test('CSS renders but external CSS, fonts, URLs and script execution remain bloc
   await expect(frame.locator('a')).not.toHaveAttribute('href');
   await expect(frame.locator('h1')).not.toHaveAttribute('onclick');
   await expect(page.locator('.preview-dialog iframe')).toHaveAttribute('sandbox', '');
-  await expect(page.locator('.page-heading h1')).toHaveCSS('color', 'rgb(237, 237, 237)');
+  await expect(page.locator('.brand')).toHaveCSS('color', 'rgb(237, 237, 237)');
   const isolation = await frame.locator('body').evaluate(async () => {
     await document.fonts.ready;
     try { return parent.document.body.textContent; } catch (e) { return e.name; }

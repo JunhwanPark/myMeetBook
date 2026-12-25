@@ -16,7 +16,7 @@ test('unstructured full HTML opens directly, retries failures and survives refre
   const source = `<style>body{background:#1e1e1e;color:#d4d4d4;padding:18px}h1{color:rgb(117,190,255)}</style><h1>요약 없는 가상 회의록</h1><p>분류되지 않은 전체 본문입니다.</p><table><tr><td>표 내용도 그대로 보입니다.</td></tr></table>${'<p>긴 원문 검증용 가상 문장</p>'.repeat(60)}`;
   seed(drive, 'one', '가상 HTML 회의', source);
   await drive.install(context); await page.goto('./');
-  await expect(page.locator('.sync-line')).toContainText('자동 연결 완료');
+  await expect(page.locator('#app-toast')).toContainText('자동 연결 완료');
   expect(drive.originalReads).toHaveLength(0);
   await page.locator('.meeting-card').click();
   await expect(page.locator('.document-error')).toContainText('원본 조회 실패');
@@ -31,7 +31,7 @@ test('unstructured full HTML opens directly, retries failures and survives refre
   await frame.locator('body').evaluate(() => { window.readingMarker = true; window.scrollTo(0, 120); });
   await page.clock.install(); await page.clock.fastForward(2000);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(page.locator('.sync-line')).toContainText('Drive 변경 사항 확인됨');
+  await expect(page.locator('#app-toast')).toContainText('Drive 변경 사항 확인됨');
   expect(await handle.evaluate(node => node.isConnected)).toBe(true);
   expect(await frame.locator('body').evaluate(() => window.readingMarker)).toBe(true);
   expect(await frame.locator('body').evaluate(() => window.scrollY)).toBeGreaterThan(100);
@@ -51,7 +51,7 @@ test('a slow previous meeting cannot replace the newly selected document', async
   let release;
   await page.route('**/files/source-one?alt=media', route => new Promise(resolve => { release = async () => { await route.fulfill({ status: 200, body: '<h1>첫 번째 본문</h1>' }); resolve(); }; }));
   await page.goto('./');
-  await expect(page.locator('.sync-line')).toContainText('자동 연결 완료');
+  await expect(page.locator('#app-toast')).toContainText('자동 연결 완료');
   await page.locator('[data-meeting="one"]').click();
   await expect.poll(() => Boolean(release)).toBe(true);
   await page.getByRole('button', { name: '← 목록' }).click();
@@ -66,7 +66,7 @@ test('offline notices disappear as toasts without resizing or reloading the docu
   const drive = fakeDrive();
   seed(drive, 'offline', '가상 오프라인 검증', `<h1>이미 읽고 있는 회의록</h1>${'<p>오프라인에서도 보이는 저장된 본문</p>'.repeat(60)}`);
   await drive.install(context); await page.goto('./');
-  await expect(page.locator('.sync-line')).toContainText('자동 연결 완료');
+  await expect(page.locator('#app-toast')).toContainText('자동 연결 완료');
   await page.locator('.meeting-card').click();
   const frame = page.frameLocator('#meeting-content-frame');
   await expect(frame.locator('h1')).toHaveText('이미 읽고 있는 회의록');
@@ -85,6 +85,6 @@ test('offline notices disappear as toasts without resizing or reloading the docu
   expect(await frame.locator('body').evaluate(() => window.scrollY)).toBeGreaterThan(100);
   expect(drive.originalReads).toHaveLength(reads);
   await context.setOffline(false);
-  await expect(page.locator('.sync-line')).toContainText('Drive 변경 사항 확인됨');
+  await expect(page.locator('#app-toast')).toContainText('Drive 변경 사항 확인됨');
   expect(await page.locator('#meeting-content-frame').boundingBox()).toEqual(before);
 });

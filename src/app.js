@@ -13,13 +13,13 @@ const app = $('#app'), modal = $('#modal-root');
 const PENDING = 'mymeetbook.pending.v1';
 const demoMode = new URLSearchParams(location.search).get('demo') === '1';
 let store = demoMode ? new DemoStore() : null, meetings = [], customer = '', query = '', selected = '';
-let busy = false, loading = false, pending = null, message = '', error = '', lastSync = '', duplicates = 0, draft = null;
+let busy = false, loading = false, pending = null, message = '', error = '', duplicates = 0, draft = null;
 let authState = demoMode ? 'demo' : 'restoring', connecting = null;
 let listPosition = { pane: 0, window: 0 };
 let calendarMonth = localDate().slice(0, 7), meetingDate = '';
 const HISTORY_KEY = 'myMeetBook';
 let returningToList = false;
-let readerNotice = '';
+let statusNotice = '';
 const OFFLINE_NOTICE = '오프라인입니다. 연결 후 변경 사항을 저장하거나 최신 상태를 확인할 수 있습니다.';
 // The initial list replaces the current entry; it never traps Back on the list.
 if (!history.state?.[HISTORY_KEY]) history.replaceState({ ...history.state, [HISTORY_KEY]: { view: 'list' } }, '');
@@ -58,7 +58,7 @@ function home() {
   const matching = searchMeetings(displayMeetings(), query);
   const list = meetingDate ? matching.filter(m => m.date === meetingDate) : matching;
   const filtered = Boolean(query.trim() || customer || meetingDate);
-  return `<div class="page-heading"><div><div class="eyebrow">YOUR MEETING COMPANION</div><h1>최근 대화를 한눈에<span class="teal-dot">.</span></h1><p>회의를 선택하면 전체 화면으로 열립니다.</p></div></div><div class="list-controls"><div class="toolbar"><button class="primary" data-command="import" ${busy || pending ? 'disabled' : ''}>＋ HTML 가져오기</button>${filter()}</div><label class="search-box"><span aria-hidden="true">⌕</span><input id="search-input" type="search" value="${h(query)}" placeholder="고객, 제목, 기술 용어, 회의 내용 검색" aria-label="회의록 검색"></label></div>${calendarView(matching)}<section><div class="section-heading"><h2>${meetingDate ? `${meetingDate} 미팅` : filtered ? '검색 결과' : '미팅 목록'} <span class="count">${list.length}</span></h2><span>최근 날짜순</span></div><div class="meeting-list">${list.map(meetingCard).join('') || (filtered ? empty('검색 결과가 없습니다', '날짜·검색어·고객 필터를 변경해 보세요.') + '<button class="text-button" data-command="clear-search">검색 및 필터 초기화</button>' : empty('첫 회의록을 가져오세요', 'HTML 회의록을 가져와 고객별로 모아보세요.'))}</div></section>`;
+  return `<div class="list-controls"><div class="toolbar"><button class="primary" data-command="import" ${busy || pending ? 'disabled' : ''}>＋ HTML 가져오기</button>${filter()}</div><label class="search-box"><span aria-hidden="true">⌕</span><input id="search-input" type="search" value="${h(query)}" placeholder="고객, 제목, 기술 용어, 회의 내용 검색" aria-label="회의록 검색"></label></div>${calendarView(matching)}<section><div class="section-heading"><h2>${meetingDate ? `${meetingDate} 미팅` : filtered ? '검색 결과' : '미팅 목록'} <span class="count">${list.length}</span></h2><span>최근 날짜순</span></div><div class="meeting-list">${list.map(meetingCard).join('') || (filtered ? empty('검색 결과가 없습니다', '날짜·검색어·고객 필터를 변경해 보세요.') + '<button class="text-button" data-command="clear-search">검색 및 필터 초기화</button>' : empty('첫 회의록을 가져오세요', 'HTML 회의록을 가져와 고객별로 모아보세요.'))}</div></section>`;
 }
 function detail() {
   const m = meetings.find(m => m.id === selected);
@@ -76,7 +76,7 @@ function updateWorkspace(markup) {
   if (!app.querySelector('.workspace')) { app.innerHTML = markup; return; }
   // Keep the live sandbox iframe attached during refresh/status changes so its
   // reading position survives. Detached iframes would lose their browsing context.
-  for (const selector of ['.app-header', '.workspace-top', '.list-pane']) {
+  for (const selector of ['.app-header', '.list-pane']) {
     const current = app.querySelector(selector), next = template.content.querySelector(selector);
     current.replaceChildren(...next.childNodes);
     current.className = next.className;
@@ -86,7 +86,6 @@ function updateWorkspace(markup) {
   if (current.dataset.document !== next.dataset.document) {
     current.replaceChildren(...next.childNodes); current.dataset.document = next.dataset.document;
   }
-  app.querySelectorAll(':scope > .save-feedback').forEach(node => node.remove());
 }
 function showSelectedOriginal() {
   const m = meetings.find(m => m.id === selected);
@@ -106,7 +105,7 @@ function clientId() {
   try { return GOOGLE_CLIENT_ID || localStorage.getItem('mymeetbook.clientId') || ''; } catch { return GOOGLE_CLIENT_ID; }
 }
 function renderLogin() {
-  dismissToast(); readerNotice = '';
+  dismissToast(); statusNotice = '';
   const restoring = authState === 'restoring';
   app.innerHTML = `<main class="login-screen"><div class="login-window"><div class="login-titlebar"><span class="window-mark" aria-hidden="true">▥</span><span>myMeetBook</span><span class="login-private">PRIVATE WORKSPACE</span></div><div class="login-body"><img src="./icons/app.svg" width="54" height="54" alt=""><div class="eyebrow">YOUR NEXT MEETING STARTS HERE</div><h1>대화의 맥락을,<br>다음 미팅까지.</h1><p>내 Google Drive에 보관한 회의록과<br>챙길 일을 한곳에서 확인하세요.</p><div class="login-state" role="status" aria-live="polite">${restoring ? 'Google 연결을 복원하고 있습니다…' : 'Google 로그인 후 사용할 수 있습니다.'}</div>${error ? `<p class="login-error" role="alert">${h(error)}</p>` : ''}${pending ? '<p class="small muted">저장 미완료 기록이 있습니다. 저장을 시작한 계정으로 로그인하면 재시도할 수 있습니다.</p>' : ''}<button class="primary google-login" data-command="login" ${restoring ? 'disabled' : ''}><span aria-hidden="true">G</span>${restoring ? '자동 로그인 중…' : 'Google로 로그인'}</button>${!clientId() ? '<label class="client-setup">Google OAuth 클라이언트 ID<input id="setup-client-id" placeholder="…apps.googleusercontent.com" autocomplete="off"></label>' : ''}<p class="login-footnote">회의록은 내 Drive에 비공개로 저장됩니다.</p></div><div class="login-statusbar"><span>Made by June</span><span>${restoring ? 'Connecting…' : 'Sign in required'}</span></div></div></main>`;
 }
@@ -128,7 +127,6 @@ async function connectGoogle({ automatic = false, selectAccount = false, force =
       if (store?.identity !== next.identity) { selected = ''; customer = ''; query = ''; meetingDate = ''; calendarMonth = localDate().slice(0, 7); }
       store = next; meetings = result.meetings; duplicates = result.duplicates; authState = 'connected';
       rememberSession(next.auth, id, next.account);
-      lastSync = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
       message = automatic ? 'Google Drive 자동 연결 완료' : 'Google Drive 연결 완료';
       closeDialog(); restoreHistoryView();
     } catch (e) { authState = 'required'; error = e.message; render(); }
@@ -145,29 +143,28 @@ function render(restore = true) {
   const focus = document.activeElement?.id;
   const caret = focus === 'search-input' ? document.activeElement.selectionStart : null;
   const isDemo = store.mode === 'demo';
-  const markup = `<header class="app-header"><a class="brand" href="./" aria-label="myMeetBook 홈"><img src="./icons/app.svg" alt="" width="31" height="31"><span>myMeetBook<small>대화를 이어가는 기록</small></span></a><div class="header-actions"><span class="connection ${isDemo ? 'demo' : ''}">${isDemo ? '가상 데이터 모드' : h(store.account?.emailAddress || 'Google Drive')}</span><button class="text-button" data-command="guide">사용 가이드</button><button class="connect-button" data-command="connect" ${busy ? 'disabled' : ''}>${isDemo ? 'Google 연결' : '계정'}</button>${!isDemo ? '<button class="text-button" data-command="demo">로그아웃</button>' : ''}</div></header><div class="shell"><main class="workspace ${selected ? 'has-detail' : ''}"><div class="workspace-top ${selected && !busy && !pending && !error && !duplicates ? 'reader-status-idle' : ''}"><div class="mode-note">${isDemo ? '가상 예시 · 이 브라우저에만 저장됩니다. 실제 고객 자료는 Google 연결 후 가져오세요.' : '내 Google Drive · 비공개 폴더에 저장'}<span>${lastSync ? `최근 확인 ${h(lastSync)}` : ''}</span></div><div class="sync-line" role="status" aria-live="polite">${loading ? '변경 사항 확인 중…' : busy ? '저장 중… 아직 저장 완료되지 않았습니다.' : pending ? '저장 미완료 · 재시도가 필요합니다.' : h(message)}${!isDemo ? '<button class="text-button" data-command="refresh">새로고침 ↻</button>' : ''}</div>${error ? `<div class="error-banner" role="alert">${h(error)}</div>` : ''}${pending ? `<div class="pending-banner">보류된 ${pending.kind === 'import' ? '회의록' : '액션'} 저장이 있습니다. ${pending.mode === 'drive' ? '저장을 시작한 Google 계정으로 연결해 주세요.' : '가상 데이터 모드에서 재시도할 수 있습니다.'}<div><button data-command="retry" ${busy ? 'disabled' : ''}>저장 재시도</button><button data-command="discard" ${busy ? 'disabled' : ''}>보류 취소</button></div></div>` : ''}${duplicates ? `<div class="error-banner">동일 HTML의 동시 업로드 기록 ${duplicates}건을 발견해 목록에서 통합했습니다. 원본은 Drive에 유지했습니다.</div>` : ''}</div><div class="panes"><div class="list-pane">${home()}<footer>myMeetBook · 기록에서 다음 미팅까지<span class="author-credit">Made by June</span></footer></div><aside class="detail-pane" data-document="${h(documentViewKey())}" aria-label="회의 상세">${detail()}</aside></div></main></div>`;
+  const markup = `<header class="app-header"><a class="brand" href="./" aria-label="myMeetBook 홈"><img src="./icons/app.svg" alt="" width="31" height="31"><span>myMeetBook<small>대화를 이어가는 기록</small></span></a><div class="header-actions"><span class="connection ${isDemo ? 'demo' : ''}">${isDemo ? '가상 데이터 모드' : h(store.account?.emailAddress || 'Google Drive')}</span>${pending ? '<button class="text-button pending-retry" data-command="retry" '+(busy ? 'disabled' : '')+'>저장 재시도</button>' : ''}${!isDemo ? '<button class="text-button refresh-button" data-command="refresh" aria-label="Drive 변경 사항 확인" title="Drive 변경 사항 확인" '+(loading || busy ? 'disabled' : '')+'>↻</button>' : ''}<button class="connect-button" data-command="connect" ${busy ? 'disabled' : ''}>${isDemo ? 'Google 연결' : '계정'}</button>${!isDemo ? '<button class="text-button" data-command="demo">로그아웃</button>' : ''}</div></header><div class="shell"><main class="workspace ${selected ? 'has-detail' : ''}"><div class="panes"><div class="list-pane">${home()}<footer>myMeetBook · 기록에서 다음 미팅까지<span class="author-credit">Made by June</span></footer></div><aside class="detail-pane" data-document="${h(documentViewKey())}" aria-label="회의 상세">${detail()}</aside></div></main></div>`;
   updateWorkspace(markup);
   app.querySelector('.app-header').inert = Boolean(selected);
   if (restore) { $('.list-pane').scrollTop = oldScroll; $('.detail-pane').scrollTop = detailScroll; }
   const guideButton = document.createElement('button');
   guideButton.className = 'text-button'; guideButton.dataset.command = 'guide'; guideButton.textContent = '사용 가이드 · HTML 생성 프롬프트';
   app.querySelector('footer').prepend(guideButton, document.createElement('br'));
+  if (pending && isDemo) {
+    const discard = document.createElement('button');
+    discard.className = 'text-button'; discard.dataset.command = 'discard'; discard.textContent = '보류된 저장 취소'; discard.disabled = busy;
+    app.querySelector('footer').append(document.createElement('br'), discard);
+  }
   showSelectedOriginal();
   if ($('#actions-management')) $('#actions-management').innerHTML = actionManagementContent();
-  if ((busy || pending) && !selected) {
-    const feedback = document.createElement('div');
-    feedback.className = 'save-feedback'; feedback.setAttribute('role', 'status');
-    feedback.append(document.createTextNode(busy ? '저장 중… 아직 저장되지 않았습니다.' : '저장 미완료 · 연결 상태를 확인해 주세요.'));
-    if (!busy) {
-      const retry = document.createElement('button'); retry.className = 'text-button'; retry.dataset.command = 'retry'; retry.textContent = '재시도'; feedback.append(retry);
-    }
-    app.append(feedback);
-  }
   if (focus === 'search-input') { $('#search-input')?.focus({ preventScroll: true }); try { $('#search-input').setSelectionRange(caret, caret); } catch {} }
-  const notice = selected ? (!busy && pending ? '저장 미완료 · 재시도하거나 목록에서 저장 상태를 확인해 주세요.' : error || (duplicates ? '동일한 HTML이 중복 업로드되어 목록에서 통합했습니다.' : '')) : '';
-  if (notice && notice !== readerNotice) showToast(notice, { retry: Boolean(pending && !busy), duration: pending ? 6000 : 4200 });
-  else if (!notice && readerNotice) dismissToast();
-  readerNotice = notice;
+  const notice = busy ? '저장 중… 아직 저장 완료되지 않았습니다.'
+    : pending ? '저장 미완료 · 재시도가 필요합니다.' + (error ? ` ${error}` : '')
+    : error || (duplicates ? '동일한 HTML이 중복 업로드되어 목록에서 통합했습니다. 원본은 Drive에 유지했습니다.' : '')
+    || (loading ? '변경 사항 확인 중…' : message);
+  if (notice && notice !== statusNotice) showToast(notice, { retry: Boolean(pending && !busy), duration: pending ? 6000 : 4200 });
+  else if (!notice && statusNotice) dismissToast();
+  statusNotice = notice;
 }
 async function refresh({ quiet = false } = {}) {
   if (loading || busy || !store || !['connected', 'demo'].includes(authState)) return;
@@ -178,7 +175,6 @@ async function refresh({ quiet = false } = {}) {
     if (activeStore !== store) return;
     meetings = data.meetings; duplicates = data.duplicates;
     if (selected && !meetings.some(m => m.id === selected)) selected = '';
-    lastSync = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
     if (!pending) message = activeStore.mode === 'demo' ? '이 브라우저에 저장됨' : 'Drive 변경 사항 확인됨';
     error = '';
   } catch (e) { if (activeStore === store) { error = e.message; message = '최신 변경 사항을 확인하지 못했습니다. 표시된 내용은 이전 조회 결과입니다.'; if (e.code === 'AUTH_REQUIRED') lockSession(); } }
@@ -196,7 +192,7 @@ function guide() {
 }
 function connectDialog() {
   if (authState !== 'connected') { connectGoogle(); return; }
-  openDialog(`<div class="dialog-content"><div class="eyebrow">CONNECTED ACCOUNT</div><h2>Google Drive 연결됨</h2><p>${h(store.account?.emailAddress || 'Google 계정')}</p><p>다음 실행 시 현재 세션을 자동 복원합니다.</p><button class="primary" data-command="switch-account">다른 Google 계정 선택</button><button class="text-button" data-command="logout">로그아웃</button></div>`);
+  openDialog(`<div class="dialog-content"><div class="eyebrow">CONNECTED ACCOUNT</div><h2>Google Drive 연결됨</h2><p>${h(store.account?.emailAddress || 'Google 계정')}</p><p>다음 실행 시 현재 세션을 자동 복원합니다.</p>${pending ? '<p>저장 미완료 기록이 있습니다. 저장을 시작한 계정으로 연결해 재시도하세요.</p><button class="text-button" data-command="discard">보류 취소</button>' : ''}<button class="primary" data-command="switch-account">다른 Google 계정 선택</button><button class="text-button" data-command="logout">로그아웃</button></div>`);
 }
 function editableItems(kind, title) {
   const items = draft.meeting[kind];
@@ -379,7 +375,19 @@ document.addEventListener('change', async event => {
     if (event.target.dataset.status) await changeStatus(event.target.dataset.mid, event.target.dataset.status, event.target.value);
   } catch (e) { error = e.message; render(); }
 });
-document.addEventListener('input', event => { if (event.target.id === 'search-input') { query = event.target.value; render(); } });
+document.addEventListener('input', event => {
+  if (event.target.id !== 'search-input') return;
+  query = event.target.value;
+  meetingDate = '';
+  if (query.trim()) {
+    const latest = searchMeetings(displayMeetings(), query).reduce((date, meeting) => {
+      const candidate = validDate(meeting.date);
+      return candidate > date ? candidate : date;
+    }, '');
+    if (latest) calendarMonth = latest.slice(0, 7);
+  }
+  render();
+});
 document.addEventListener('submit', async event => {
   event.preventDefault();
   if (event.target.id === 'import-form') {

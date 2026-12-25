@@ -5,7 +5,7 @@ const sample = path.resolve('examples/legacy-meeting.html');
 const structured = path.resolve('examples/sample-meeting.html');
 async function ready(page) {
   await page.goto('./?demo=1');
-  await expect(page.locator('.sync-line')).toContainText('이 브라우저에 저장됨');
+  await expect(page.locator('#app-toast')).toContainText('이 브라우저에 저장됨');
 }
 async function importLegacy(page) {
   await page.locator('#html-file').setInputFiles(sample);
@@ -15,7 +15,7 @@ async function importLegacy(page) {
   await expect(page.locator('[name="actions.0.due"]')).toHaveValue('');
   await expect(page.locator('[name="actions.0.status"]')).toHaveValue('');
   await page.getByRole('button', { name: '이 브라우저에 저장', exact: true }).click();
-  await expect(page.locator('.sync-line')).toContainText('저장 완료');
+  await expect(page.locator('#app-toast')).toContainText('저장 완료');
 }
 test('import review, deduplication, status persistence, source and Chinese search', async ({ page }) => {
   const errors = []; page.on('pageerror', e => errors.push(e.message));
@@ -24,7 +24,7 @@ test('import review, deduplication, status persistence, source and Chinese searc
   await expect(page.locator('.meeting-card').first()).not.toContainText('UART로 1차 평가를 진행한다.');
   await expect(page.locator('.list-pane').getByRole('heading', { name: /챙길 일/ })).toHaveCount(0);
   await page.locator('#html-file').setInputFiles(structured);
-  await expect(page.locator('.sync-line')).toContainText('이미 등록');
+  await expect(page.locator('#app-toast')).toContainText('이미 등록');
   if (await page.getByRole('button', { name: '← 목록' }).isVisible()) await page.getByRole('button', { name: '← 목록' }).click();
   await importLegacy(page);
   await expect(page.locator('.reader-caption h2')).toHaveText('전원 모듈 평가 미팅 (가상)');
@@ -32,10 +32,10 @@ test('import review, deduplication, status persistence, source and Chinese searc
   await expect(page.locator('.detail-section')).toHaveCount(0);
   await page.getByRole('button', { name: '액션 관리', exact: true }).click();
   await page.locator('#actions-management [data-status="action-1"]').selectOption('완료');
-  await expect(page.locator('.sync-line')).toContainText('저장 완료');
+  await expect(page.locator('#app-toast')).toContainText('저장 완료');
   await page.getByRole('button', { name: '닫기', exact: true }).click();
   await page.reload();
-  await expect(page.locator('.sync-line')).toContainText('이 브라우저에 저장됨');
+  await expect(page.locator('#app-toast')).toContainText('이 브라우저에 저장됨');
   await expect(page.frameLocator('#meeting-content-frame').locator('h1')).toHaveText('전원 모듈 평가 미팅 (가상)');
   await page.goBack();
   await expect(page.locator('.list-pane')).toBeVisible();
@@ -52,7 +52,7 @@ test('import review, deduplication, status persistence, source and Chinese searc
   const download = await downloadPromise;
   expect(fs.readFileSync(await download.path())).toEqual(fs.readFileSync(sample));
   await page.locator('#html-file').setInputFiles(sample);
-  await expect(page.locator('.sync-line')).toContainText('이미 등록');
+  await expect(page.locator('#app-toast')).toContainText('이미 등록');
   const count = await page.evaluate(() => JSON.parse(localStorage.getItem('mymeetbook.demo.v1')).meetings.length);
   expect(count).toBe(2); expect(errors).toEqual([]);
 });
@@ -114,13 +114,13 @@ test('failed local save remains pending across reload, retry is idempotent', asy
     Storage.prototype.setItem = function(k, v) { if (k === 'mymeetbook.demo.v1') throw new DOMException('Quota', 'QuotaExceededError'); return set.call(this, k, v); };
   });
   await page.getByRole('button', { name: '이 브라우저에 저장', exact: true }).click();
-  await expect(page.locator('.pending-banner')).toBeVisible();
-  await expect(page.locator('.sync-line')).not.toContainText('저장 완료');
+  await expect(page.locator('.header-actions [data-command="retry"]')).toBeVisible();
+  await expect(page.locator('#app-toast')).not.toContainText('저장 완료');
   await page.reload();
-  await expect(page.locator('.pending-banner')).toBeVisible();
+  await expect(page.locator('.header-actions [data-command="retry"]')).toBeVisible();
   await page.getByRole('button', { name: '저장 재시도' }).click();
-  await expect(page.locator('.pending-banner')).toHaveCount(0);
-  await expect(page.locator('.sync-line')).toContainText('저장 완료');
+  await expect(page.locator('.header-actions [data-command="retry"]')).toHaveCount(0);
+  await expect(page.locator('#app-toast')).toContainText('저장 완료');
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('mymeetbook.demo.v1')).meetings.length)).toBe(2);
 });
 
@@ -150,7 +150,7 @@ test('system Back and Forward restore the meeting list without leaving the app',
     localStorage.setItem('mymeetbook.demo.v1', JSON.stringify(d));
   });
   await page.reload();
-  await expect(page.locator('.sync-line')).toContainText('이 브라우저에 저장됨');
+  await expect(page.locator('#app-toast')).toContainText('이 브라우저에 저장됨');
   await page.locator('#customer-filter').selectOption('샘플 고객 A (가상)');
   await page.locator('#search-input').fill('UART');
   await page.evaluate(() => window.scrollTo(0, 650));
@@ -185,4 +185,19 @@ test('the same file can be selected again after closing import review', async ({
   await page.locator('#html-file').setInputFiles(sample);
   await expect(page.locator('#import-form')).toBeVisible();
   await expect(page.locator('[name="title"]')).toHaveValue('전원 모듈 평가 미팅 (가상)');
+});
+
+
+test('home starts with controls and status toast expires without moving the list', async ({ page }, testInfo) => {
+  await ready(page);
+  await page.clock.install();
+  await expect(page.locator('.mode-note, .page-heading, .sync-line, .workspace-top')).toHaveCount(0);
+  expect((await page.locator('.list-controls').boundingBox()).y).toBeLessThan(100);
+  const before = await page.locator('.meeting-calendar').boundingBox();
+  await page.clock.fastForward(4500);
+  await expect(page.locator('#app-toast')).toHaveCount(0);
+  expect(await page.locator('.meeting-calendar').boundingBox()).toEqual(before);
+  await page.locator('#search-input').fill('센서');
+  await expect(page.locator('#app-toast')).toHaveCount(0);
+  await page.screenshot({ path: `test-results/${testInfo.project.name}-compact-home.png`, fullPage: true });
 });

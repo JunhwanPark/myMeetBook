@@ -5,12 +5,12 @@ import { GOOGLE_CLIENT_ID } from '../../config.js';
 test('automatic Google connection restores after reload without another OAuth request', async ({ page, context }, testInfo) => {
   const drive = fakeDrive(); await drive.install(context);
   await page.goto('./');
-  await expect(page.locator('.sync-line')).toContainText('Google Drive 자동 연결 완료');
+  await expect(page.locator('#app-toast')).toContainText('Google Drive 자동 연결 완료');
   expect(await page.evaluate(() => window.__authRequests)).toEqual([{ prompt: '', hint: '' }]);
   expect(await page.evaluate(() => Object.keys(localStorage).some(key => localStorage.getItem(key).includes('FAKE_TEST_TOKEN')))).toBe(false);
   expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('mymeetbook.auth.v1')).token)).toBe('FAKE_TEST_TOKEN');
   await page.reload();
-  await expect(page.locator('.sync-line')).toContainText('Google Drive 자동 연결 완료');
+  await expect(page.locator('#app-toast')).toContainText('Google Drive 자동 연결 완료');
   expect(await page.evaluate(() => window.__authRequests)).toEqual([]);
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(30, 30, 30)');
@@ -28,7 +28,7 @@ test('blocked automatic login gates the app, then manual login recovers and logo
   await page.screenshot({ path: `test-results/${testInfo.project.name}-login.png`, fullPage: true });
   await page.evaluate(() => { window.__authMode = 'success'; });
   await page.getByRole('button', { name: 'Google로 로그인', exact: true }).click();
-  await expect(page.locator('.sync-line')).toContainText('Google Drive 연결 완료');
+  await expect(page.locator('#app-toast')).toContainText('Google Drive 연결 완료');
   await page.getByRole('button', { name: '계정', exact: true }).click();
   await page.locator('dialog').getByRole('button', { name: '로그아웃', exact: true }).click();
   await expect(page.locator('.login-screen')).toBeVisible();
@@ -48,11 +48,11 @@ test('denied consent keeps the app locked and does not create a Drive folder', a
 
 test('expired sessions are renewed on app return without timers or a forced account selector', async ({ page, context }) => {
   const drive = fakeDrive(); await drive.install(context); await page.goto('./');
-  await expect(page.locator('.sync-line')).toContainText('Google Drive 자동 연결 완료');
+  await expect(page.locator('#app-toast')).toContainText('Google Drive 자동 연결 완료');
   await page.clock.install(); await page.clock.fastForward(3600000);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect.poll(() => page.evaluate(() => window.__authRequests.length)).toBe(2);
-  await expect(page.locator('.sync-line')).toContainText('Google Drive 자동 연결 완료');
+  await expect(page.locator('#app-toast')).toContainText('Google Drive 자동 연결 완료');
   expect(await page.evaluate(() => window.__authRequests[1])).toEqual({ prompt: '', hint: 'demo@example.invalid' });
 });
 
@@ -62,7 +62,7 @@ test('a revoked cached token is discarded and automatic authorization is retried
     sessionStorage.setItem('mymeetbook.auth.v1', JSON.stringify({ token: 'REVOKED_FAKE_TOKEN', clientId: id, expiresAt: Date.now() + 3600000 }));
   }, GOOGLE_CLIENT_ID);
   await page.goto('./');
-  await expect(page.locator('.sync-line')).toContainText('Google Drive 자동 연결 완료');
+  await expect(page.locator('#app-toast')).toContainText('Google Drive 자동 연결 완료');
   expect(await page.evaluate(() => window.__authRequests.length)).toBe(1);
   expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('mymeetbook.auth.v1')).token)).toBe('FAKE_TEST_TOKEN');
 });

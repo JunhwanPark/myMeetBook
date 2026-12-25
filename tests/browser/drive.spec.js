@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fakeDrive } from '../helpers/drive.js';
 async function connect(page) {
   await page.goto('./');
-  await expect(page.locator('.sync-line')).toContainText('Google Drive 자동 연결 완료');
+  await expect(page.locator('#app-toast')).toContainText('Google Drive 자동 연결 완료');
   await expect(page.locator('.meeting-card')).toHaveCount(0);
 }
 
@@ -12,17 +12,17 @@ test('mock Drive: phone import, failed save retry, PC completion, return refresh
   const drive = fakeDrive(); await drive.install(context); await connect(page);
   await page.locator('#html-file').setInputFiles(path.resolve('examples/legacy-meeting.html'));
   await page.getByRole('button', { name: '내 Drive에 저장', exact: true }).click();
-  await expect(page.locator('.pending-banner')).toBeVisible();
-  await expect(page.locator('.sync-line')).not.toContainText('저장 완료');
+  await expect(page.locator('.header-actions [data-command="retry"]')).toBeVisible();
+  await expect(page.locator('#app-toast')).not.toContainText('저장 완료');
   await page.getByRole('button', { name: '저장 재시도' }).click();
-  await expect(page.locator('.sync-line')).toContainText('Drive에 저장 완료');
+  await expect(page.locator('#app-toast')).toContainText('Drive에 저장 완료');
   expect([...drive.files.values()].filter(f => f.appProperties.mymeetbook === 'original-v1')).toHaveLength(1);
   const pcContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   try {
     await drive.install(pcContext); const pc = await pcContext.newPage();
     // Explicit URL because new browser contexts do not inherit Playwright's baseURL.
     await pc.goto('http://127.0.0.1:5173/myMeetBook/');
-    await expect(pc.locator('.sync-line')).toContainText('Google Drive 자동 연결 완료');
+    await expect(pc.locator('#app-toast')).toContainText('Google Drive 자동 연결 완료');
     await pc.locator('.meeting-card').click();
     await expect(pc.frameLocator('#meeting-content-frame').locator('h1')).toHaveText('전원 모듈 평가 미팅 (가상)');
     await pc.clock.install();
@@ -35,18 +35,18 @@ test('mock Drive: phone import, failed save retry, PC completion, return refresh
     await expect(pc.locator('#app-toast')).toHaveCount(0);
     expect(await pc.evaluate(() => JSON.parse(localStorage.getItem('mymeetbook.pending.v1')).kind)).toBe('status');
     await pc.locator('dialog').getByRole('button', { name: '저장 재시도' }).click();
-    await expect(pc.locator('.sync-line')).toContainText('Drive에 저장 완료');
+    await expect(pc.locator('#app-toast')).toContainText('Drive에 저장 완료');
     expect([...drive.files.values()].filter(f => f.appProperties.mymeetbook === 'status-v1')).toHaveLength(1);
     // Time passage is simulated; no polling or wall-clock sleep.
     await page.clock.install(); await page.clock.fastForward(2000);
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await expect(page.locator('.sync-line')).toContainText('Drive 변경 사항 확인됨');
+    await expect(page.locator('#app-toast')).toContainText('Drive 변경 사항 확인됨');
     await page.getByRole('button', { name: '액션 관리', exact: true }).click();
     await expect(page.locator('#actions-management [data-status="action-1"]')).toHaveValue('완료');
     await page.getByRole('button', { name: '닫기', exact: true }).click();
     await expect(page.frameLocator('#meeting-content-frame').locator('h1')).toHaveText('전원 모듈 평가 미팅 (가상)');
     await page.locator('#html-file').setInputFiles(path.resolve('examples/legacy-meeting.html'));
-    await expect(page.locator('.sync-line')).toContainText('이미 등록');
+    await expect(page.locator('#app-toast')).toContainText('이미 등록');
     expect([...drive.files.values()].filter(f => f.appProperties.mymeetbook === 'meeting-v1')).toHaveLength(1);
     await page.screenshot({ path: `test-results/${testInfo.project.name}-drive.png`, fullPage: true });
     await page.goBack();
@@ -63,7 +63,7 @@ test('Drive file chooser survives return-to-app refresh before delivering the se
   // A native picker returns focus before it delivers input/change on some devices.
   await page.clock.install(); await page.clock.fastForward(2000);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(page.locator('.sync-line')).toContainText('Drive 변경 사항 확인됨');
+  await expect(page.locator('#app-toast')).toContainText('Drive 변경 사항 확인됨');
   expect(await chooser.element().evaluate(input => input.isConnected)).toBe(true);
   await chooser.setFiles(path.resolve('examples/legacy-meeting.html'));
   await expect(page.locator('#import-form')).toBeVisible();
