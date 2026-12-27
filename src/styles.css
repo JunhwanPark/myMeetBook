@@ -306,6 +306,9 @@ body:has(.workspace.has-detail) { overflow: hidden; }
 .refresh-button { min-width: 36px; min-height: 36px; font-size: 20px; }
 .pending-retry { white-space: nowrap; }
 .header-actions > .pending-retry, .header-actions > .refresh-button { display: inline-flex; align-items: center; justify-content: center; }
+.connection-progress { max-width: 960px; margin: 0 auto; padding: 16px 24px; color: var(--muted); font-size: 12px; }
+.connection-progress [aria-hidden] { color: var(--accent); font-size: 8px; margin-right: 5px; }
+@media (max-width:800px) { .connection-progress { padding: 12px 18px; } }
 
 
 .app-header { height: var(--topbar-height); }

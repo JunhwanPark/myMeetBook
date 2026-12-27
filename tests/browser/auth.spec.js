@@ -2,6 +2,27 @@ import { test, expect } from '@playwright/test';
 import { fakeDrive } from '../helpers/drive.js';
 import { GOOGLE_CLIENT_ID } from '../../config.js';
 
+test('startup shows a compact connection indicator until Drive is ready', async ({ page, context }, testInfo) => {
+  const drive = fakeDrive(); await drive.install(context);
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route('https://www.googleapis.com/drive/v3/about?**', async route => {
+    await gate;
+    await route.fallback();
+  });
+  try {
+    await page.goto('./');
+    await expect(page.locator('.connection-progress')).toContainText('Google Drive에 연결하고 있습니다');
+    await expect(page.locator('.connection-progress')).toHaveAttribute('aria-busy', 'true');
+    await expect(page.locator('.login-screen,.list-pane,[data-command="import"]')).toHaveCount(0);
+    expect((await page.locator('.app-header').boundingBox()).height).toBe(56);
+    await page.screenshot({ path: `test-results/${testInfo.project.name}-connecting.png`, fullPage: true });
+  } finally { release(); }
+  await expect(page.locator('#app-toast')).toContainText('Google Drive 자동 연결 완료');
+  await expect(page.locator('.connection-progress,.login-screen')).toHaveCount(0);
+  await expect(page.locator('.list-pane')).toBeVisible();
+});
+
 test('automatic Google connection restores after reload without another OAuth request', async ({ page, context }, testInfo) => {
   const drive = fakeDrive(); await drive.install(context);
   await page.goto('./');

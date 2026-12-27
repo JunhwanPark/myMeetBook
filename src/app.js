@@ -114,6 +114,17 @@ function clientId() {
 function renderLogin() {
   dismissToast(); statusNotice = '';
   const restoring = authState === 'restoring';
+  if (restoring) {
+    if (app.querySelector('.workspace')) {
+      // Keep the current document attached while renewing the connection.
+      app.inert = true;
+      showToast('Google Drive에 연결하고 있습니다…', { duration: 15000 });
+    } else {
+      app.innerHTML = `<header class="app-header"><a class="brand" href="./" aria-label="myMeetBook 홈"><img src="./icons/app.svg" alt="" width="31" height="31"><span>myMeetBook<small>대화를 이어가는 기록</small></span></a></header><main class="connection-progress" aria-busy="true"><div role="status" aria-live="polite"><span aria-hidden="true">●</span> Google Drive에 연결하고 있습니다…</div></main>`;
+    }
+    return;
+  }
+  app.inert = false;
   app.innerHTML = `<main class="login-screen"><div class="login-window"><div class="login-titlebar"><span class="window-mark" aria-hidden="true">▥</span><span>myMeetBook</span><span class="login-private">PRIVATE WORKSPACE</span></div><div class="login-body"><img src="./icons/app.svg" width="54" height="54" alt=""><div class="eyebrow">YOUR NEXT MEETING STARTS HERE</div><h1>대화의 맥락을,<br>다음 미팅까지.</h1><p>내 Google Drive에 보관한 회의록과<br>챙길 일을 한곳에서 확인하세요.</p><div class="login-state" role="status" aria-live="polite">${restoring ? 'Google 연결을 복원하고 있습니다…' : 'Google 로그인 후 사용할 수 있습니다.'}</div>${error ? `<p class="login-error" role="alert">${h(error)}</p>` : ''}${pending ? '<p class="small muted">저장 미완료 기록이 있습니다. 저장을 시작한 계정으로 로그인하면 재시도할 수 있습니다.</p>' : ''}<button class="primary google-login" data-command="login" ${restoring ? 'disabled' : ''}><span aria-hidden="true">G</span>${restoring ? '자동 로그인 중…' : 'Google로 로그인'}</button>${!clientId() ? '<label class="client-setup">Google OAuth 클라이언트 ID<input id="setup-client-id" placeholder="…apps.googleusercontent.com" autocomplete="off"></label>' : ''}<p class="login-footnote">회의록은 내 Drive에 비공개로 저장됩니다.</p></div><div class="login-statusbar"><span>Made by June</span><span>${restoring ? 'Connecting…' : 'Sign in required'}</span></div></div></main>`;
 }
 async function connectGoogle({ automatic = false, selectAccount = false, force = false } = {}) {
@@ -145,6 +156,7 @@ function lockSession() {
 }
 function render(restore = true) {
   if (!['connected', 'demo'].includes(authState)) { renderLogin(); return; }
+  app.inert = false;
   const oldScroll = $('.list-pane')?.scrollTop || 0;
   const detailScroll = $('.detail-pane')?.scrollTop || 0;
   const focus = document.activeElement?.id;
